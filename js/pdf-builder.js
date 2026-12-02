@@ -2,7 +2,7 @@
  * ============================================================================
  * SISTEMA DE ACTAS DE ENTREGA E INVENTARIO (CÓD. GA-R26) - GENERADOR DE PDF
  * Institución Educativa San Francisco de Sales | Desarrollado por compukelc
- * Versión: 1.0.8 (Cuadro adaptable sin recortes + Descarga PC/Móvil unificada)
+ * Versión: 1.0.9 (Protección filas dinámicas Transición + Cuadro adaptable)
  * ============================================================================
  */
 
@@ -126,6 +126,13 @@ window.PdfBuilder = (() => {
         spanVal.style.fontWeight = '700';
         spanVal.style.fontSize = '10.5px';
         spanVal.style.minHeight = '14px';
+      } else if (inp.classList.contains('ped-detalle-input')) {
+        spanVal.style.display = 'block';
+        spanVal.style.flex = '1';
+        spanVal.style.minHeight = '15px';
+        spanVal.style.borderBottom = '1px solid #000000';
+        spanVal.style.fontSize = '10.5px';
+        spanVal.style.padding = '1px 3px';
       } else {
         spanVal.style.display = 'block';
         spanVal.style.width = '100%';
@@ -152,7 +159,13 @@ window.PdfBuilder = (() => {
       ta.parentNode.replaceChild(bloqueTxt, ta);
     });
 
-    // 8. Ajustar tarjetas QR y cuadros de imagen para que NO recorten bordes ni se partan
+    // 8. Evitar cortes de página dentro de filas dinámicas de Transición
+    clon.querySelectorAll('.fila-pedagogica-item, .tbl-grid tr').forEach((fila) => {
+      fila.style.setProperty('break-inside', 'avoid', 'important');
+      fila.style.setProperty('page-break-inside', 'avoid', 'important');
+    });
+
+    // 9. Ajustar tarjetas QR y cuadros de imagen para que NO recorten bordes ni se partan
     clon.querySelectorAll('.qr-bien-card').forEach((card) => {
       card.style.setProperty('height', 'auto', 'important');
       card.style.setProperty('overflow', 'visible', 'important');
@@ -187,7 +200,7 @@ window.PdfBuilder = (() => {
       img.style.setProperty('object-fit', 'contain', 'important');
     });
 
-    // 9. Reemplazar el lienzo de firma por la imagen Base64 de la firma
+    // 10. Reemplazar el lienzo de firma por la imagen Base64 de la firma
     const canvasClon = clon.querySelector('#canvas-firma');
     const imgGuardadaClon = clon.querySelector('#img-firma-guardada');
     if (canvasClon) {
@@ -210,7 +223,7 @@ window.PdfBuilder = (() => {
       imgGuardadaClon.remove();
     }
 
-    // 10. Proteger contra imágenes externas que no estén en Data URI Base64
+    // 11. Proteger contra imágenes externas que no estén en Data URI Base64
     clon.querySelectorAll('img').forEach((img) => {
       const src = img.getAttribute('src') || '';
       if (src && !src.startsWith('data:image')) {
@@ -224,7 +237,7 @@ window.PdfBuilder = (() => {
     stage.appendChild(clon);
     document.body.appendChild(stage);
 
-    // 11. Sincronizar el número total de páginas en el encabezado con la altura real medida
+    // 12. Sincronizar el número total de páginas en el encabezado con la altura real medida
     const alturaPx = clon.scrollHeight || 900;
     const paginasEstimadas = Math.max(1, Math.ceil(alturaPx / 915));
     const spanPag = clon.querySelector('.pag-dinamica');
@@ -272,6 +285,8 @@ window.PdfBuilder = (() => {
         pagebreak: {
           mode: ['css', 'legacy'],
           avoid: [
+            '.fila-pedagogica-item',
+            '.tbl-grid tr',
             '.qr-bien-card',
             '.firma-section',
             '.tbl-institucional',
