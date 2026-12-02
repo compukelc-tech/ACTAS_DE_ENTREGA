@@ -10,10 +10,10 @@
   <title>Actas de Entrega e Inventario GA-R26 | I.E. San Francisco de Sales</title>
 
   <!-- === SECCIÓN 0: PWA MANIFEST, ICONOS PNG EN RAÍZ Y ESTILOS === -->
-  <link rel="manifest" href="manifest.json?v=1.0.9" />
+  <link rel="manifest" href="manifest.json?v=1.0.12" />
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="css/styles.css?v=1.0.9" />
+  <link rel="stylesheet" href="css/styles.css?v=1.0.12" />
 
   <!-- Librerías externas para lectura QR en navegador y exportación PDF en cliente -->
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
@@ -35,7 +35,7 @@
       <button type="button" id="btn-instalar-pwa" class="btn-outline-light hidden" title="Instalar aplicación en este dispositivo">
         &#128242; Instalar App
       </button>
-      <span id="badge-version" class="version-pill">v1.0.11</span>
+      <span id="badge-version" class="version-pill">v1.0.12</span>
       <button type="button" id="btn-copiar-link-docente" class="btn-outline-light hidden admin-only" title="Copiar enlace de acceso exclusivo para docentes">
         &#128279; Link Docente
       </button>
@@ -177,17 +177,17 @@
               <span class="lema">"amablemente exigentes"</span><br />
               <span class="sub-acta">PAZ Y SALVO<br />INVENTARIO DE SALONES 2026</span>
             </td>
-            <td class="cell-meta"><strong>VERSIÓN:</strong> 1.0 SFS</td>
+            <td class="cell-meta"><strong>VERSIÓN:</strong> 1.0</td>
           </tr>
           <tr>
             <td class="cell-meta">
               <strong>FECHA:</strong>
-              <input type="text" class="inline-input w-fecha" data-field="FECHA_FORMATO" value="02/12/2026" />
+              <input type="text" class="inline-input w-fecha" data-field="FECHA_FORMATO" value="17/01/17" />
             </td>
           </tr>
           <tr>
             <td class="cell-sub-bar">ENTREGA DE SALÓN</td>
-            <td class="cell-meta"><strong>PÁG.</strong> <span class="pag-dinamica">1 DE 2</span></td>
+            <td class="cell-meta"><strong>PÁG.</strong> <span class="pag-dinamica">1 DE 1</span></td>
           </tr>
         </table>
 
@@ -678,7 +678,7 @@
           </tr>
           <tr>
             <td class="cell-sub-bar">ENTREGA DE AUDITORIO</td>
-            <td class="cell-meta"><strong>PÁG.</strong> <span class="pag-dinamica">1 DE 2</span></td>
+            <td class="cell-meta"><strong>PÁG.</strong> <span class="pag-dinamica">1 DE 1</span></td>
           </tr>
         </table>
 
@@ -911,7 +911,7 @@
           </tr>
           <tr>
             <td class="cell-sub-bar">INVENTARIO AULA HÍBRIDA</td>
-            <td class="cell-meta"><strong>PÁG.</strong> <span class="pag-dinamica">1 DE 2</span></td>
+            <td class="cell-meta"><strong>PÁG.</strong> <span class="pag-dinamica">1 DE 1</span></td>
           </tr>
         </table>
 
@@ -1280,17 +1280,17 @@
   </footer>
 
   <!-- === SECCIÓN 8: MÓDULOS JAVASCRIPT CON CONTROL DE VERSIÓN === -->
-  <script src="js/config.js?v=1.0.9" defer></script>
-  <script src="js/forms.js?v=1.0.9" defer></script>
-  <script src="js/scanner.js?v=1.0.9" defer></script>
-  <script src="js/pdf-builder.js?v=1.0.9" defer></script>
-  <script src="js/app.js?v=1.0.9" defer></script>
+  <script src="js/config.js?v=1.0.12" defer></script>
+  <script src="js/forms.js?v=1.0.12" defer></script>
+  <script src="js/scanner.js?v=1.0.12" defer></script>
+  <script src="js/pdf-builder.js?v=1.0.12" defer></script>
+  <script src="js/app.js?v=1.0.12" defer></script>
 
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker
-          .register('sw.js?v=1.0.9', { updateViaCache: 'none' })
+          .register('sw.js?v=1.0.12', { updateViaCache: 'none' })
           .then((reg) => {
             reg.update();
           })
