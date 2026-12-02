@@ -2,13 +2,13 @@
  * ============================================================================
  * SISTEMA DE ACTAS DE ENTREGA E INVENTARIO (CÓD. GA-R26) - CONFIGURACIÓN Y API
  * Institución Educativa San Francisco de Sales | Desarrollado por compukelc
- * Versión: 1.0.8 (Control de Roles Admin/Docente + Auto-actualización PWA)
+ * Versión: 1.0.9 (Soporte formato Transición + Control de Roles + Auto-PWA)
  * ============================================================================
  */
 
 /* === SECCIÓN 1: CONSTANTES GLOBALES E INSTITUCIONALES === */
 const APP_CONFIG = {
-  VERSION: '1.0.8',
+  VERSION: '1.0.9',
   STORAGE_KEY_API_URL: 'ga_r26_backend_exec_url',
   STORAGE_KEY_API_VER: 'ga_r26_backend_exec_ver',
   STORAGE_KEY_PWA_VER: 'ga_r26_pwa_installed_ver',
@@ -39,6 +39,11 @@ const APP_CONFIG = {
     SALON: {
       codigo: 'SALON',
       titulo: 'ENTREGA DE SALÓN',
+      paginasBase: 1
+    },
+    TRANSICION: {
+      codigo: 'TRANSICION',
+      titulo: 'ENTREGA DE SALÓN TRANSICIÓN',
       paginasBase: 1
     },
     AUDITORIO: {
