@@ -2,12 +2,64 @@
  * ============================================================================
  * SISTEMA DE ACTAS DE ENTREGA E INVENTARIO (CÓD. GA-R26) - GENERADOR DE PDF
  * Institución Educativa San Francisco de Sales | Desarrollado por compukelc
- * Versión: 1.0.9 (Protección filas dinámicas Transición + Cuadro adaptable)
+ * Versión: 1.0.10 (Paginación determinística anti-cortes + Cuadro adaptable)
  * ============================================================================
  */
 
 window.PdfBuilder = (() => {
-  /* === SECCIÓN 1: CREACIÓN DE CLON LIMPIO EN ESCENARIO FIJO (0,0) === */
+  /* === SECCIÓN 1: PAGINACIÓN DETERMINÍSTICA PARA EVITAR CORTES EN TARJETAS === */
+  function aplicarSaltosDePaginaExactos(clon, anchoPdfPx) {
+    // Hoja Carta: 215.9mm x 279.4mm; márgenes [8, 8, 12, 8] => área útil 199.9mm x 259.4mm
+    const ALTO_UTIL_MM = 259.4;
+    const ANCHO_UTIL_MM = 199.9;
+    const PAGE_HEIGHT_PX = Math.floor(anchoPdfPx * (ALTO_UTIL_MM / ANCHO_UTIL_MM)) - 14;
+
+    // Seleccionar bloques indivisibles en orden visual de aparición
+    const candidatos = Array.from(
+      clon.querySelectorAll(
+        '.tbl-institucional, .tbl-datos-generales, .tbl-grid, .fila-pedagogica-item, .clausula-box, .obs-box, .firma-section, .anexo-header, .qr-bien-card'
+      )
+    ).filter((el) => {
+      // Si la tabla contiene filas pedagógicas dinámicas, paginar fila por fila y no la tabla entera
+      if (el.classList.contains('tbl-grid') && el.querySelector('.fila-pedagogica-item')) {
+        return false;
+      }
+      return true;
+    });
+
+    candidatos.forEach((bloque) => {
+      const clonRect = clon.getBoundingClientRect();
+      const rect = bloque.getBoundingClientRect();
+      const relTop = rect.top - clonRect.top;
+      const height = rect.height;
+
+      if (height <= 0 || height >= PAGE_HEIGHT_PX) return;
+
+      const indicePagina = Math.floor(relTop / PAGE_HEIGHT_PX);
+      const inicioPaginaActual = indicePagina * PAGE_HEIGHT_PX;
+      const posicionEnPagina = relTop - inicioPaginaActual;
+
+      // Si el bloque cruza el límite inferior de la página actual, empujarlo íntegro a la siguiente
+      if (posicionEnPagina > 18 && (posicionEnPagina + height) > PAGE_HEIGHT_PX) {
+        const alturaEspaciador = Math.ceil(PAGE_HEIGHT_PX - posicionEnPagina) + 4;
+        const spacer = document.createElement('div');
+        spacer.className = 'pdf-auto-spacer';
+        spacer.style.display = 'block';
+        spacer.style.width = '100%';
+        spacer.style.height = `${alturaEspaciador}px`;
+        spacer.style.margin = '0';
+        spacer.style.padding = '0';
+        spacer.style.border = 'none';
+        bloque.parentNode.insertBefore(spacer, bloque);
+      }
+    });
+
+    const alturaTotal = clon.scrollHeight || PAGE_HEIGHT_PX;
+    const totalPaginas = Math.max(1, Math.ceil((alturaTotal - 24) / PAGE_HEIGHT_PX));
+    return { totalPaginas, pageHeightPx: PAGE_HEIGHT_PX };
+  }
+
+  /* === SECCIÓN 2: CREACIÓN DE CLON LIMPIO EN ESCENARIO FIJO (0,0) === */
   function crearEscenarioClonadoPdf(wrapper, firmaDataUrl) {
     const ANCHO_PDF_PX = 730;
 
@@ -32,8 +84,9 @@ window.PdfBuilder = (() => {
     clon.style.setProperty('max-width', `${ANCHO_PDF_PX}px`, 'important');
     clon.style.setProperty('min-width', `${ANCHO_PDF_PX}px`, 'important');
     clon.style.setProperty('margin', '0', 'important');
-    clon.style.setProperty('padding', '10px 12px', 'important');
+    clon.style.setProperty('padding', '10px 12px 32px 12px', 'important');
     clon.style.setProperty('box-sizing', 'border-box', 'important');
+    clon.style.setProperty('overflow', 'visible', 'important');
 
     // 3. Eliminar formularios ocultos de otras dependencias y controles .no-print
     clon.querySelectorAll('.formato-oficial.hidden').forEach((f) => f.remove());
@@ -42,8 +95,19 @@ window.PdfBuilder = (() => {
     // 4. Si hay 0 bienes QR vinculados, ocultar la sección de anexo
     const totalQR = window.ScannerManager ? window.ScannerManager.obtenerListaBienes().length : 0;
     const seccionAnexo = clon.querySelector('.anexo-qr-section');
-    if (seccionAnexo && totalQR === 0) {
-      seccionAnexo.remove();
+    if (seccionAnexo) {
+      if (totalQR === 0) {
+        seccionAnexo.remove();
+      } else {
+        seccionAnexo.style.setProperty('display', 'block', 'important');
+        seccionAnexo.style.setProperty('overflow', 'visible', 'important');
+      }
+    }
+
+    const listaBienesClon = clon.querySelector('#lista-bienes-qr');
+    if (listaBienesClon) {
+      listaBienesClon.style.setProperty('display', 'block', 'important');
+      listaBienesClon.style.setProperty('overflow', 'visible', 'important');
     }
 
     // 5. Sincronizar valores vivos desde el formulario activo original hacia el clon
@@ -159,18 +223,11 @@ window.PdfBuilder = (() => {
       ta.parentNode.replaceChild(bloqueTxt, ta);
     });
 
-    // 8. Evitar cortes de página dentro de filas dinámicas de Transición
-    clon.querySelectorAll('.fila-pedagogica-item, .tbl-grid tr').forEach((fila) => {
-      fila.style.setProperty('break-inside', 'avoid', 'important');
-      fila.style.setProperty('page-break-inside', 'avoid', 'important');
-    });
-
-    // 9. Ajustar tarjetas QR y cuadros de imagen para que NO recorten bordes ni se partan
+    // 8. Ajustar tarjetas QR y cuadros de imagen para que NO recorten bordes
     clon.querySelectorAll('.qr-bien-card').forEach((card) => {
+      card.style.setProperty('display', 'block', 'important');
       card.style.setProperty('height', 'auto', 'important');
       card.style.setProperty('overflow', 'visible', 'important');
-      card.style.setProperty('break-inside', 'avoid', 'important');
-      card.style.setProperty('page-break-inside', 'avoid', 'important');
       card.style.setProperty('margin-bottom', '10px', 'important');
     });
 
@@ -200,7 +257,7 @@ window.PdfBuilder = (() => {
       img.style.setProperty('object-fit', 'contain', 'important');
     });
 
-    // 10. Reemplazar el lienzo de firma por la imagen Base64 de la firma
+    // 9. Reemplazar el lienzo de firma por la imagen Base64 de la firma
     const canvasClon = clon.querySelector('#canvas-firma');
     const imgGuardadaClon = clon.querySelector('#img-firma-guardada');
     if (canvasClon) {
@@ -223,7 +280,7 @@ window.PdfBuilder = (() => {
       imgGuardadaClon.remove();
     }
 
-    // 11. Proteger contra imágenes externas que no estén en Data URI Base64
+    // 10. Proteger contra imágenes externas que no estén en Data URI Base64
     clon.querySelectorAll('img').forEach((img) => {
       const src = img.getAttribute('src') || '';
       if (src && !src.startsWith('data:image')) {
@@ -237,18 +294,17 @@ window.PdfBuilder = (() => {
     stage.appendChild(clon);
     document.body.appendChild(stage);
 
-    // 12. Sincronizar el número total de páginas en el encabezado con la altura real medida
-    const alturaPx = clon.scrollHeight || 900;
-    const paginasEstimadas = Math.max(1, Math.ceil(alturaPx / 915));
+    // 11. Calcular saltos de página exactos en el DOM vivo antes de capturar
+    const { totalPaginas } = aplicarSaltosDePaginaExactos(clon, ANCHO_PDF_PX);
     const spanPag = clon.querySelector('.pag-dinamica');
     if (spanPag) {
-      spanPag.textContent = `1 DE ${paginasEstimadas}`;
+      spanPag.textContent = `1 DE ${totalPaginas}`;
     }
 
     return { stage, clon, anchoPdfPx: ANCHO_PDF_PX };
   }
 
-  /* === SECCIÓN 2: CONSTRUCCIÓN DEL PDF Y NUMERACIÓN DE PÁGINAS === */
+  /* === SECCIÓN 3: CONSTRUCCIÓN DEL PDF Y NUMERACIÓN DE PÁGINAS === */
   async function construirDocumentoPdf(nombreArchivo, firmaDataUrl = '') {
     if (typeof html2pdf === 'undefined') {
       throw new Error('La librería html2pdf.js aún no ha terminado de cargar.');
@@ -283,16 +339,7 @@ window.PdfBuilder = (() => {
           orientation: 'portrait'
         },
         pagebreak: {
-          mode: ['css', 'legacy'],
-          avoid: [
-            '.fila-pedagogica-item',
-            '.tbl-grid tr',
-            '.qr-bien-card',
-            '.firma-section',
-            '.tbl-institucional',
-            '.tbl-datos-generales',
-            '.clausula-box'
-          ]
+          mode: ['legacy']
         }
       };
 
@@ -326,7 +373,7 @@ window.PdfBuilder = (() => {
     }
   }
 
-  /* === SECCIÓN 3: DESCARGA COMPATIBLE CON PC Y DISPOSITIVOS MÓVILES === */
+  /* === SECCIÓN 4: DESCARGA COMPATIBLE CON PC Y DISPOSITIVOS MÓVILES === */
   function dispararDescargaBlobPdf(pdf, nombreArchivo) {
     try {
       const blob = pdf.output('blob');
@@ -347,7 +394,7 @@ window.PdfBuilder = (() => {
     }
   }
 
-  /* === SECCIÓN 4: MÉTODOS PÚBLICOS (BASE64 PARA DRIVE Y DESCARGA LOCAL) === */
+  /* === SECCIÓN 5: MÉTODOS PÚBLICOS (BASE64 PARA DRIVE Y DESCARGA LOCAL) === */
   function construirNombreArchivo(datosActa, idActa = '') {
     const prefijo = idActa ? `${idActa}_` : 'GA-R26_';
     const tipo = (datosActa && datosActa.TIPO_DEPENDENCIA) ? datosActa.TIPO_DEPENDENCIA : 'ACTA';
