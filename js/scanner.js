@@ -2,7 +2,7 @@
  * ============================================================================
  * SISTEMA DE ACTAS DE ENTREGA E INVENTARIO (CÓD. GA-R26) - ESCÁNER QR Y FOTOS
  * Institución Educativa San Francisco de Sales | Desarrollado por compukelc
- * Versión: 1.0.1
+ * Versión: 1.0.8 (Cuadro adaptable a imagen + Canvas tamaño real ligero)
  * ============================================================================
  */
 
@@ -14,10 +14,10 @@ window.ScannerManager = (() => {
   let bloqueoLectura = false;
   let indiceFotoEnCurso = -1;
 
+  // Conserva dimensiones reales (1:1) reduciendo peso mediante compresión JPEG en Canvas
   const COMPRESION_CONFIG = {
-    MAX_WIDTH: 960,
-    MAX_HEIGHT: 960,
-    QUALITY: 0.72
+    MAX_DIMENSION_SEGURIDAD: 2560,
+    QUALITY: 0.68
   };
 
   // Input oculto reutilizable para capturar o seleccionar fotografía de un bien
@@ -36,7 +36,7 @@ window.ScannerManager = (() => {
     }
 
     try {
-      mostrarLoader('Comprimiendo evidencia fotográfica...');
+      mostrarLoader('Optimizando peso de imagen en tamaño real...');
       const base64Comprimida = await comprimirImagenCanvas(archivo);
       bienesVinculados[indiceFotoEnCurso].fotoNuevaBase64 = base64Comprimida;
       bienesVinculados[indiceFotoEnCurso].fotoBase64 = base64Comprimida;
@@ -189,6 +189,16 @@ window.ScannerManager = (() => {
       const resp = await window.ConfigManager.apiGet('consultarQR', { codigo });
       const bien = resp.bien || {};
 
+      // Si el bien trae imagen desde la base maestra, optimizar su peso vía Canvas en tamaño real
+      let fotoOptimizada = bien.fotoBase64 || '';
+      if (fotoOptimizada && fotoOptimizada.startsWith('data:image')) {
+        try {
+          fotoOptimizada = await comprimirImagenCanvas(fotoOptimizada);
+        } catch (e) {
+          // Conservar original si falla la re-codificación
+        }
+      }
+
       bienesVinculados.push({
         codigo: bien.codigo || codigo,
         urlConsulta: bien.urlConsulta || '',
@@ -199,9 +209,9 @@ window.ScannerManager = (() => {
         observacion: bien.observacion || '',
         fechaEscaneo: bien.fechaEscaneo || obtenerFechaHoraLocal(),
         fotoUrl: bien.fotoUrl || '',
-        fotoBase64: bien.fotoBase64 || '',
+        fotoBase64: fotoOptimizada,
         fotoNuevaBase64: '',
-        respaldarEnEvidencias: Boolean(bien.fotoBase64)
+        respaldarEnEvidencias: Boolean(fotoOptimizada)
       });
 
       const inputManual = document.getElementById('input-codigo-qr-manual');
@@ -271,7 +281,7 @@ window.ScannerManager = (() => {
     return bienesVinculados.map((b) => Object.assign({}, b));
   }
 
-  /* === SECCIÓN 4: RENDERIZADO COMPACTO TIPO FORMULARIO + FOTO === */
+  /* === SECCIÓN 4: RENDERIZADO COMPACTO CON CUADRO AJUSTABLE A LA IMAGEN === */
   function renderizarListaBienes() {
     const contenedor = document.getElementById('lista-bienes-qr');
     const contadorEl = document.getElementById('contador-bienes-qr');
@@ -304,11 +314,15 @@ window.ScannerManager = (() => {
       .map((bien, idx) => {
         const srcImagen = bien.fotoNuevaBase64 || bien.fotoBase64 || '';
         const bloqueImagen = srcImagen
-          ? `<img src="${srcImagen}" alt="Evidencia ${escaparHTML(bien.codigo)}" />`
+          ? `<img
+               src="${srcImagen}"
+               alt="Evidencia ${escaparHTML(bien.codigo)}"
+               style="display:block; width:100%; max-width:100%; height:auto; max-height:220px; object-fit:contain; border-radius:4px;"
+             />`
           : `<div class="qr-sin-foto">Sin fotografía registrada</div>`;
 
         return `
-          <article class="qr-bien-card" data-qr-index="${idx}">
+          <article class="qr-bien-card" data-qr-index="${idx}" style="height:auto; overflow:visible;">
             <div class="qr-bien-header">
               <span>BIEN VERIFICADO #${idx + 1} &mdash; PLACA / QR: ${escaparHTML(bien.codigo)}</span>
               <div class="qr-bien-actions no-print">
@@ -319,7 +333,7 @@ window.ScannerManager = (() => {
               </div>
             </div>
 
-            <div class="qr-bien-body">
+            <div class="qr-bien-body" style="align-items:stretch; height:auto;">
               <div class="qr-bien-info">
                 <table class="tbl-qr-ficha">
                   <tr>
@@ -357,9 +371,9 @@ window.ScannerManager = (() => {
                 </table>
               </div>
 
-              <div class="qr-bien-foto">
+              <div class="qr-bien-foto" style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:auto; min-height:95px; padding:6px; box-sizing:border-box;">
                 ${bloqueImagen}
-                <button type="button" class="btn-tiny btn-foto-bien no-print" data-action="foto" data-idx="${idx}">
+                <button type="button" class="btn-tiny btn-foto-bien no-print" data-action="foto" data-idx="${idx}" style="margin-top:6px;">
                   &#128247; ${srcImagen ? 'Cambiar foto' : 'Añadir foto'}
                 </button>
               </div>
@@ -388,41 +402,52 @@ window.ScannerManager = (() => {
     });
   }
 
-  /* === SECCIÓN 5: COMPRESIÓN DE IMAGEN EN CLIENTE VÍA HTML5 <CANVAS> === */
-  function comprimirImagenCanvas(file) {
+  /* === SECCIÓN 5: COMPRESIÓN EN CANVAS CONSERVANDO TAMAÑO REAL === */
+  function leerOrigenImagen(fuente) {
     return new Promise((resolve, reject) => {
+      if (typeof fuente === 'string' && fuente.startsWith('data:image')) {
+        resolve(fuente);
+        return;
+      }
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('No se pudo leer el archivo de imagen.'));
-      reader.onload = (ev) => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('Formato de imagen inválido.'));
-        img.onload = () => {
-          let width = img.width;
-          let height = img.height;
+      reader.onload = (ev) => resolve(ev.target.result);
+      reader.readAsDataURL(fuente);
+    });
+  }
 
-          if (width > COMPRESION_CONFIG.MAX_WIDTH || height > COMPRESION_CONFIG.MAX_HEIGHT) {
-            const ratio = Math.min(
-              COMPRESION_CONFIG.MAX_WIDTH / width,
-              COMPRESION_CONFIG.MAX_HEIGHT / height
-            );
-            width = Math.round(width * ratio);
-            height = Math.round(height * ratio);
-          }
+  async function comprimirImagenCanvas(fuenteImagen) {
+    const dataUrlOrigen = await leerOrigenImagen(fuenteImagen);
 
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(0, 0, width, height);
-          ctx.drawImage(img, 0, 0, width, height);
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Formato de imagen inválido.'));
+      img.onload = () => {
+        // Mantiene tamaño real (naturalWidth x naturalHeight) salvo resoluciones extremas > 2560px
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
+        const maxDim = COMPRESION_CONFIG.MAX_DIMENSION_SEGURIDAD;
 
-          const dataUrl = canvas.toDataURL('image/jpeg', COMPRESION_CONFIG.QUALITY);
-          resolve(dataUrl);
-        };
-        img.src = ev.target.result;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+
+        // Fondo blanco para evitar fondos negros al convertir PNG transparentes a JPEG
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        const dataUrlComprimida = canvas.toDataURL('image/jpeg', COMPRESION_CONFIG.QUALITY);
+        resolve(dataUrlComprimida);
       };
-      reader.readAsDataURL(file);
+      img.src = dataUrlOrigen;
     });
   }
 
