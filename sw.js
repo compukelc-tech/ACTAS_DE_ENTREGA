@@ -1,11 +1,11 @@
 /**
  * ============================================================================
  * SISTEMA DE ACTAS DE ENTREGA E INVENTARIO (CÓD. GA-R26) - SERVICE WORKER
- * Desarrollado por compukelc | Control automático de caché PWA v1.0.9
+ * Desarrollado por compukelc | Control automático de caché PWA v1.0.10
  * ============================================================================
  */
 
-const CACHE_VERSION = 'ga-r26-cache-v1.0.9';
+const CACHE_VERSION = 'ga-r26-cache-v1.0.10';
 
 const CORE_ASSETS = [
   './',
@@ -44,7 +44,6 @@ self.addEventListener('activate', (event) => {
       })
       .then(() => self.clients.claim())
       .then(async () => {
-        // Notificar a todas las pestañas abiertas que la nueva versión ya está activa
         const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
         clients.forEach((client) => {
           client.postMessage({
@@ -67,7 +66,6 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
 
-  // No interceptar peticiones POST ni llamadas al backend de Google Apps Script / Drive
   if (
     req.method !== 'GET' ||
     req.url.includes('script.google.com') ||
