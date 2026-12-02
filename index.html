@@ -10,10 +10,10 @@
   <title>Actas de Entrega e Inventario GA-R26 | I.E. San Francisco de Sales</title>
 
   <!-- === SECCIÓN 0: PWA MANIFEST, ICONOS PNG EN RAÍZ Y ESTILOS === -->
-  <link rel="manifest" href="manifest.json?v=1.0.6" />
+  <link rel="manifest" href="manifest.json?v=1.0.7" />
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="css/styles.css?v=1.0.6" />
+  <link rel="stylesheet" href="css/styles.css?v=1.0.7" />
 
   <!-- Librerías externas para lectura QR en navegador y exportación PDF en cliente -->
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
@@ -35,9 +35,18 @@
       <button type="button" id="btn-instalar-pwa" class="btn-outline-light hidden" title="Instalar aplicación en este dispositivo">
         &#128242; Instalar App
       </button>
-      <span id="badge-version" class="version-pill">v1.0.6</span>
-      <button type="button" id="btn-config-api" class="btn-outline-light" title="Configurar URL /exec">
+      <span id="badge-version" class="version-pill">v1.0.7</span>
+      <button type="button" id="btn-copiar-link-docente" class="btn-outline-light hidden admin-only" title="Copiar enlace de acceso exclusivo para docentes">
+        &#128279; Link Docente
+      </button>
+      <button type="button" id="btn-config-api" class="btn-outline-light hidden admin-only" title="Configurar URL /exec">
         &#9881; API
+      </button>
+      <button type="button" id="btn-acceso-admin" class="btn-outline-light" title="Acceso Administrador">
+        &#128274; Admin
+      </button>
+      <button type="button" id="btn-salir-admin" class="btn-outline-light hidden admin-only" title="Salir de Modo Administrador">
+        &#128275; Salir
       </button>
     </div>
   </header>
@@ -46,12 +55,40 @@
     <button type="button" class="tab-btn active" data-vista="vista-formulario">
       &#128221; Diligenciar Acta
     </button>
-    <button type="button" class="tab-btn" data-vista="vista-historial">
+    <button type="button" id="tab-historial" class="tab-btn hidden admin-only" data-vista="vista-historial">
       &#128269; Consultar / Editar Actas
     </button>
   </nav>
 
-  <!-- === SECCIÓN 2: MODAL DE CONFIGURACIÓN DE URL /EXEC DEL BACKEND === -->
+  <!-- === SECCIÓN 2A: MODAL DE ACCESO ADMINISTRADOR (PIN MAESTRO) === -->
+  <div id="modal-admin-login" class="modal-overlay hidden no-print">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>&#128274; Acceso Administrador</h3>
+        <button type="button" id="btn-cerrar-modal-admin" class="btn-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <label for="input-pin-admin">Ingrese el PIN Maestro para desbloquear consulta, edición y eliminación:</label>
+        <input
+          type="password"
+          id="input-pin-admin"
+          inputmode="numeric"
+          placeholder="PIN de Administrador"
+          autocomplete="off"
+        />
+        <p class="help-text">
+          Los docentes pueden diligenciar y guardar sus actas directamente sin necesidad de clave.
+        </p>
+        <div id="estado-login-admin" class="status-box hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancelar-modal-admin" class="btn-secondary">Cancelar</button>
+        <button type="button" id="btn-confirmar-pin-admin" class="btn-primary">Desbloquear</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- === SECCIÓN 2B: MODAL DE CONFIGURACIÓN DE URL /EXEC DEL BACKEND === -->
   <div id="modal-api" class="modal-overlay hidden no-print">
     <div class="modal-card">
       <div class="modal-header">
@@ -988,16 +1025,21 @@
   </footer>
 
   <!-- === SECCIÓN 8: MÓDULOS JAVASCRIPT CON CONTROL DE VERSIÓN === -->
-  <script src="js/config.js?v=1.0.6" defer></script>
-  <script src="js/forms.js?v=1.0.6" defer></script>
-  <script src="js/scanner.js?v=1.0.6" defer></script>
-  <script src="js/pdf-builder.js?v=1.0.6" defer></script>
-  <script src="js/app.js?v=1.0.6" defer></script>
+  <script src="js/config.js?v=1.0.7" defer></script>
+  <script src="js/forms.js?v=1.0.7" defer></script>
+  <script src="js/scanner.js?v=1.0.7" defer></script>
+  <script src="js/pdf-builder.js?v=1.0.7" defer></script>
+  <script src="js/app.js?v=1.0.7" defer></script>
 
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('sw.js?v=1.0.6').catch(() => {});
+        navigator.serviceWorker
+          .register('sw.js?v=1.0.7', { updateViaCache: 'none' })
+          .then((reg) => {
+            reg.update();
+          })
+          .catch(() => {});
       });
     }
   </script>
