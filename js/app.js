@@ -2,7 +2,7 @@
  * ============================================================================
  * SISTEMA DE ACTAS DE ENTREGA E INVENTARIO (CÓD. GA-R26) - CONTROLADOR PRINCIPAL
  * Institución Educativa San Francisco de Sales | Desarrollado por compukelc
- * Versión: 1.0.7 (Roles Admin/Docente + Auto-actualización PWA)
+ * Versión: 1.0.8 (Separación Guardar vs Generar/Descargar PDF + PIN Backend)
  * ============================================================================
  */
 
@@ -55,7 +55,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const keyVer = window.ConfigManager.APP_CONFIG.STORAGE_KEY_PWA_VER;
     const versionGuardada = localStorage.getItem(keyVer);
 
-    // Sincronizar versión instalada en localStorage
     if (versionGuardada !== versionActual) {
       localStorage.setItem(keyVer, versionActual);
     }
@@ -71,7 +70,6 @@ document.addEventListener('DOMContentLoaded', () => {
       }, 600);
     };
 
-    // 1. Escuchar notificación directa del Service Worker al activarse nueva caché
     navigator.serviceWorker.addEventListener('message', (event) => {
       if (event.data && event.data.type === 'PWA_ACTUALIZADA') {
         const verSw = String(event.data.version || '');
@@ -81,7 +79,6 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-    // 2. Recargar automáticamente si cambia el controlador activo (nueva versión desplegada)
     let teniaControladorPrevio = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (teniaControladorPrevio) {
@@ -102,12 +99,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const btnAdmin = document.getElementById('btn-acceso-admin');
     if (btnAdmin) {
-      // En el enlace exclusivo de docentes se oculta el botón Admin para mantener la vista limpia
       btnAdmin.classList.toggle('hidden', esAdmin || esLinkDocente);
     }
 
     if (!esAdmin) {
-      // Garantizar que un docente nunca permanezca en la vista de historial ni en modo edición
       const vistaHist = document.getElementById('vista-historial');
       if (vistaHist && !vistaHist.classList.contains('hidden')) {
         cambiarVista('vista-formulario');
@@ -367,8 +362,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  /* === SECCIÓN 6: GUARDAR ACTA + PDF EN GOOGLE DRIVE Y EXCEL === */
-  async function guardarActaCompleta() {
+  /* === SECCIÓN 6: FLUJO UNIFICADO DE GUARDADO Y DESCARGA DE PDF === */
+  /**
+   * @param {Object} opciones
+   * @param {boolean} opciones.descargarCopiaPdf
+   *   - false ("Guardar Acta y PDF en Drive / Excel"): guarda en Excel y Drive sin descargar copia local.
+   *   - true  ("Generar / Descargar PDF"): guarda en Excel, sube imágenes y PDF a Drive y descarga copia automática en PC/móvil.
+   */
+  async function procesarYGuardarActa({ descargarCopiaPdf = false } = {}) {
     if (!window.ConfigManager.getApiUrl()) {
       alert('El sistema no tiene configurada la conexión con el servidor. Contacte al administrador.');
       if (window.ConfigManager.esModoAdmin()) {
@@ -404,9 +405,10 @@ document.addEventListener('DOMContentLoaded', () => {
         firmaParaPdf
       );
 
-      mostrarLoader('Guardando registro en Google Sheets y archivos en Drive...');
+      mostrarLoader('Guardando datos en Excel y archivos en Google Drive...');
       const payload = {
         action: 'guardarActa',
+        adminPin: esAdmin ? window.ConfigManager.APP_CONFIG.ACCESO.PIN_ADMIN : '',
         acta: resultadoForm.acta,
         formularioCompleto: resultadoForm.formularioCompleto,
         bienesQR: bienesQR,
@@ -416,61 +418,39 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const respuesta = await window.ConfigManager.apiPost(payload);
 
+      // Si se pulsó "Generar / Descargar PDF", disparar descarga automática en PC o Móvil
+      if (descargarCopiaPdf) {
+        mostrarLoader('Descargando copia PDF en tu dispositivo...');
+        const nombreArchivoDescarga = window.PdfBuilder.construirNombreArchivo(
+          resultadoForm.acta,
+          respuesta.idActa
+        );
+        window.PdfBuilder.descargarDesdeBase64(pdfBase64, nombreArchivoDescarga);
+      }
+
       ocultarLoader();
 
+      const msgExtraDescarga = descargarCopiaPdf
+        ? '\nSe ha descargado tu copia en PDF automáticamente.'
+        : '';
+
+      alert(
+        `${respuesta.mensaje}\n` +
+        `ID Registro: ${respuesta.idActa}\n` +
+        `Bienes QR vinculados: ${respuesta.totalBienesQR}` +
+        msgExtraDescarga
+      );
+
       if (esAdmin) {
-        alert(
-          `${respuesta.mensaje}\n` +
-          `ID Registro: ${respuesta.idActa}\n` +
-          `Bienes QR vinculados: ${respuesta.totalBienesQR}`
-        );
         await abrirActaParaEdicion(respuesta.idActa, false);
       } else {
-        const deseaPdf = confirm(
-          `¡Acta registrada correctamente!\n` +
-          `ID de Registro: ${respuesta.idActa}\n` +
-          `Bienes QR vinculados: ${respuesta.totalBienesQR}\n\n` +
-          `¿Deseas descargar una copia en PDF en este dispositivo?`
-        );
-        if (deseaPdf) {
-          try {
-            mostrarLoader('Descargando copia PDF...');
-            await window.PdfBuilder.descargarPdfLocal(resultadoForm.acta, firmaParaPdf);
-          } catch (e) {
-            // Ignorar si el usuario cancela la descarga
-          } finally {
-            ocultarLoader();
-          }
-        }
         limpiarPadFirma();
         window.FormsManager.limpiarFormulario(true);
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     } catch (err) {
       ocultarLoader();
-      alert('Error al guardar el acta: ' + err.message);
-    }
-  }
-
-  async function descargarSoloPdf() {
-    if (window.ScannerManager) {
-      await window.ScannerManager.detenerCamara();
-    }
-
-    const resultadoForm = window.FormsManager.recopilarDatosFormulario();
-    if (!resultadoForm.valido) {
-      alert(resultadoForm.error);
-      return;
-    }
-
-    try {
-      mostrarLoader('Construyendo archivo PDF para descarga...');
-      const firmaParaPdf = obtenerFirmaParaPdf();
-      await window.PdfBuilder.descargarPdfLocal(resultadoForm.acta, firmaParaPdf);
-    } catch (err) {
-      alert('No se pudo generar el PDF: ' + err.message);
-    } finally {
-      ocultarLoader();
+      alert('Error al procesar el acta: ' + err.message);
     }
   }
 
@@ -612,6 +592,7 @@ document.addEventListener('DOMContentLoaded', () => {
       mostrarLoader(`Eliminando registro ${idActa}...`);
       await window.ConfigManager.apiPost({
         action: 'eliminarActa',
+        adminPin: window.ConfigManager.APP_CONFIG.ACCESO.PIN_ADMIN,
         idActa: idActa
       });
       ocultarLoader();
@@ -683,9 +664,15 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-    // Acciones principales
-    document.getElementById('btn-guardar-acta')?.addEventListener('click', guardarActaCompleta);
-    document.getElementById('btn-descargar-pdf')?.addEventListener('click', descargarSoloPdf);
+    // Botón 1: Guardar en Excel y Drive SIN descargar copia PDF automática
+    document.getElementById('btn-guardar-acta')?.addEventListener('click', () => {
+      procesarYGuardarActa({ descargarCopiaPdf: false });
+    });
+
+    // Botón 2: Guardar en Excel + Drive (con imágenes) Y descargar copia PDF automática
+    document.getElementById('btn-descargar-pdf')?.addEventListener('click', () => {
+      procesarYGuardarActa({ descargarCopiaPdf: true });
+    });
 
     document.getElementById('btn-nuevo-formulario')?.addEventListener('click', () => {
       if (confirm('¿Deseas limpiar todos los campos, la firma y los bienes QR escaneados?')) {
