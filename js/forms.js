@@ -2,12 +2,12 @@
  * ============================================================================
  * SISTEMA DE ACTAS DE ENTREGA E INVENTARIO (CÓD. GA-R26) - GESTOR DE FORMATOS
  * Institución Educativa San Francisco de Sales | Desarrollado por compukelc
- * Versión: 1.0.0
+ * Versión: 1.0.9 (Soporte completo formato Transición con filas ilimitadas)
  * ============================================================================
  */
 
 window.FormsManager = (() => {
-  /* === SECCIÓN 1: ESTADO INTERNO DE EDICIÓN === */
+  /* === SECCIÓN 1: ESTADO INTERNO DE EDICIÓN Y FILAS DINÁMICAS === */
   const estadoEdicion = {
     idActa: '',
     fechaRegistro: '',
@@ -15,11 +15,164 @@ window.FormsManager = (() => {
     urlPdfExistente: ''
   };
 
-  /* === SECCIÓN 2: CAMBIO DE DEPENDENCIA Y PAGINACIÓN DINÁMICA === */
+  // Contador monotónico para garantizar nombres únicos de radio buttons por fila
+  let secuenciaFilaPedagogica = 1;
+  let delegacionPedagogicaInicializada = false;
+
+  /* === SECCIÓN 2: GESTIÓN DE FILAS PEDAGÓGICAS ILIMITADAS (TRANSICIÓN) === */
+  function inicializarTablaPedagogicaTransicion() {
+    if (delegacionPedagogicaInicializada) return;
+    const tbody = document.getElementById('tbody-pedagogicos-transicion');
+    if (!tbody) return;
+
+    tbody.addEventListener('click', (e) => {
+      const btnEliminar = e.target.closest('.btn-del-ped-row');
+      if (!btnEliminar) return;
+      const fila = btnEliminar.closest('.fila-pedagogica-item');
+      if (fila) {
+        eliminarFilaPedagogicaTransicion(fila);
+      }
+    });
+
+    delegacionPedagogicaInicializada = true;
+  }
+
+  function renumerarFilasPedagogicasTransicion() {
+    const tbody = document.getElementById('tbody-pedagogicos-transicion');
+    if (!tbody) return;
+
+    const filas = tbody.querySelectorAll('.fila-pedagogica-item');
+    filas.forEach((tr, index) => {
+      const num = index + 1;
+      tr.dataset.pedRow = String(num);
+      const lbl = tr.querySelector('.ped-num-label');
+      if (lbl) {
+        lbl.textContent = `${num}.`;
+      }
+    });
+
+    if (obtenerTipoActivo() === 'TRANSICION') {
+      const totalQR = window.ScannerManager ? window.ScannerManager.obtenerListaBienes().length : 0;
+      actualizarPaginacion(totalQR);
+    }
+  }
+
+  function agregarFilaPedagogicaTransicion(detalle = '', estado = '') {
+    inicializarTablaPedagogicaTransicion();
+    const tbody = document.getElementById('tbody-pedagogicos-transicion');
+    if (!tbody) return;
+
+    secuenciaFilaPedagogica += 1;
+    const radioGroupName = `trans_ped_est_${secuenciaFilaPedagogica}`;
+    const estadoNorm = String(estado || '').toUpperCase().trim();
+    const numVisual = tbody.querySelectorAll('.fila-pedagogica-item').length + 1;
+
+    const tr = document.createElement('tr');
+    tr.className = 'fila-pedagogica-item';
+    tr.dataset.pedRow = String(numVisual);
+
+    tr.innerHTML = `
+      <td>
+        <div style="display:flex; align-items:center; gap:4px;">
+          <strong class="ped-num-label">${numVisual}.</strong>
+          <input
+            type="text"
+            class="field-line ped-detalle-input"
+            value="${escaparAtributo(detalle)}"
+            placeholder="Detallar material pedagógico del aula..."
+          />
+          <button
+            type="button"
+            class="btn-tiny-danger btn-del-ped-row no-print"
+            title="Eliminar fila"
+            style="padding:1px 6px;"
+          >&times;</button>
+        </div>
+      </td>
+      <td class="center">
+        <input type="radio" name="${radioGroupName}" class="ped-estado-radio" value="BUENO" ${estadoNorm === 'BUENO' ? 'checked' : ''} />
+      </td>
+      <td class="center">
+        <input type="radio" name="${radioGroupName}" class="ped-estado-radio" value="REGULAR" ${estadoNorm === 'REGULAR' ? 'checked' : ''} />
+      </td>
+      <td class="center">
+        <input type="radio" name="${radioGroupName}" class="ped-estado-radio" value="MALO" ${estadoNorm === 'MALO' ? 'checked' : ''} />
+      </td>
+    `;
+
+    tbody.appendChild(tr);
+    renumerarFilasPedagogicasTransicion();
+
+    // Enfocar automáticamente el campo recién agregado si está vacío
+    if (!detalle) {
+      const inp = tr.querySelector('.ped-detalle-input');
+      if (inp) inp.focus();
+    }
+  }
+
+  function eliminarFilaPedagogicaTransicion(trEl) {
+    const tbody = document.getElementById('tbody-pedagogicos-transicion');
+    if (!tbody || !trEl) return;
+
+    const filas = tbody.querySelectorAll('.fila-pedagogica-item');
+    if (filas.length <= 1) {
+      // Conservar siempre al menos 1 fila limpia en pantalla
+      const inp = trEl.querySelector('.ped-detalle-input');
+      if (inp) inp.value = '';
+      trEl.querySelectorAll('.ped-estado-radio').forEach((r) => {
+        r.checked = false;
+      });
+      return;
+    }
+
+    trEl.remove();
+    renumerarFilasPedagogicasTransicion();
+  }
+
+  function resetearFilasPedagogicasTransicion() {
+    inicializarTablaPedagogicaTransicion();
+    const tbody = document.getElementById('tbody-pedagogicos-transicion');
+    if (!tbody) return;
+
+    tbody.innerHTML = '';
+    secuenciaFilaPedagogica = 0;
+    agregarFilaPedagogicaTransicion('', '');
+  }
+
+  function leerFilasPedagogicasTransicion() {
+    const tbody = document.getElementById('tbody-pedagogicos-transicion');
+    if (!tbody) return [];
+
+    const resultado = [];
+    const filas = tbody.querySelectorAll('.fila-pedagogica-item');
+
+    filas.forEach((tr) => {
+      const inp = tr.querySelector('.ped-detalle-input');
+      const detalle = inp ? inp.value.trim() : '';
+      const radioSel = tr.querySelector('.ped-estado-radio:checked');
+      const estado = radioSel ? radioSel.value.trim() : '';
+
+      if (detalle || estado) {
+        resultado.push({
+          orden: resultado.length + 1,
+          detalle: detalle,
+          estado: estado
+        });
+      }
+    });
+
+    return resultado;
+  }
+
+  /* === SECCIÓN 3: CAMBIO DE DEPENDENCIA Y PAGINACIÓN DINÁMICA === */
   function cambiarDependencia(tipoDependencia) {
     const tipo = (tipoDependencia || 'SALON').toUpperCase();
     const formObjetivo = document.getElementById(`form-${tipo}`);
     if (!formObjetivo) return;
+
+    if (tipo === 'TRANSICION') {
+      inicializarTablaPedagogicaTransicion();
+    }
 
     // Actualizar botones visuales del selector
     document.querySelectorAll('.dep-option').forEach((btn) => {
@@ -52,13 +205,23 @@ window.FormsManager = (() => {
   }
 
   /**
-   * Calcula y actualiza el indicador "PÁG. 1 DE X" según el formato y los QR anexos
+   * Calcula y actualiza el indicador "PÁG. 1 DE X" según el formato, filas pedagógicas y QR anexos
    */
   function actualizarPaginacion(cantidadBienesQR = 0) {
     const tipo = obtenerTipoActivo();
-    const metaDep = window.ConfigManager.APP_CONFIG.DEPENDENCIAS[tipo] || { paginasBase: 2 };
+    const metaDep = window.ConfigManager.APP_CONFIG.DEPENDENCIAS[tipo] || { paginasBase: 1 };
+
+    let paginasExtraFormato = 0;
+    if (tipo === 'TRANSICION') {
+      const tbody = document.getElementById('tbody-pedagogicos-transicion');
+      const totalFilasPed = tbody ? tbody.querySelectorAll('.fila-pedagogica-item').length : 1;
+      if (totalFilasPed > 6) {
+        paginasExtraFormato = Math.ceil((totalFilasPed - 6) / 14);
+      }
+    }
+
     const paginasAnexo = cantidadBienesQR > 0 ? Math.ceil(cantidadBienesQR / 3) : 0;
-    const totalPaginas = metaDep.paginasBase + paginasAnexo;
+    const totalPaginas = metaDep.paginasBase + paginasExtraFormato + paginasAnexo;
 
     const formActivo = obtenerFormularioActivo();
     if (!formActivo) return;
@@ -69,7 +232,7 @@ window.FormsManager = (() => {
     }
   }
 
-  /* === SECCIÓN 3: LECTURA DE CAMPOS Y CONSOLIDACIÓN PARA EXCEL === */
+  /* === SECCIÓN 4: LECTURA DE CAMPOS Y CONSOLIDACIÓN PARA EXCEL === */
   function leerCamposCrudos(formEl) {
     const campos = {};
 
@@ -159,6 +322,19 @@ window.FormsManager = (() => {
       if (detPed || estPed) {
         elementosPedagogicos = [detPed, estPed].filter(Boolean).join(' - ');
       }
+    } else if (tipo === 'TRANSICION') {
+      const listaPed = leerFilasPedagogicasTransicion();
+      campos.TRANSICION_PEDAGOGICOS_LISTA = listaPed;
+
+      if (listaPed.length > 0) {
+        elementosPedagogicos = listaPed
+          .map((item, idx) => {
+            const desc = item.detalle || 'Material pedagógico';
+            const est = item.estado ? ` [${item.estado}]` : '';
+            return `${idx + 1}. ${desc}${est}`;
+          })
+          .join(' | ');
+      }
     } else if (tipo === 'AUDITORIO') {
       const estadosAires = [campos.AUD_AIRE_1, campos.AUD_AIRE_2, campos.AUD_AIRE_3];
       const airesEvaluados = estadosAires.filter(Boolean).length;
@@ -184,7 +360,7 @@ window.FormsManager = (() => {
         : 'N/A';
     }
 
-    // Totales de pupitres y sillas (aplica en SALON y AULA_HIBRIDA; 0 en los demás)
+    // Totales de pupitres y sillas (aplica en SALON, TRANSICION y AULA_HIBRIDA; 0 en los demás)
     const pupitresBuenos = sumarInputsPorClase(formEl, '.pup-bueno');
     const pupitresReparar = sumarInputsPorClase(formEl, '.pup-rep');
     const pupitresDanados = sumarInputsPorClase(formEl, '.pup-dan');
@@ -247,7 +423,7 @@ window.FormsManager = (() => {
     };
   }
 
-  /* === SECCIÓN 4: CARGA DE ACTA EXISTENTE PARA EDICIÓN DESDE EXCEL === */
+  /* === SECCIÓN 5: CARGA DE ACTA EXISTENTE PARA EDICIÓN DESDE EXCEL === */
   function cargarActaEnFormulario(respuestaBackend) {
     const acta = respuestaBackend.acta || {};
     const formCompleto = respuestaBackend.formularioCompleto || {};
@@ -295,6 +471,38 @@ window.FormsManager = (() => {
       radio.checked = (valGuardado !== '' && radio.value.toUpperCase() === valGuardado);
     });
 
+    // Reconstruir filas dinámicas de materiales pedagógicos si es TRANSICION
+    if (tipo === 'TRANSICION') {
+      const tbody = document.getElementById('tbody-pedagogicos-transicion');
+      if (tbody) {
+        const listaGuardada = Array.isArray(camposGuardados.TRANSICION_PEDAGOGICOS_LISTA)
+          ? camposGuardados.TRANSICION_PEDAGOGICOS_LISTA
+          : [];
+
+        if (listaGuardada.length > 0) {
+          tbody.innerHTML = '';
+          secuenciaFilaPedagogica = 0;
+          listaGuardada.forEach((item) => {
+            agregarFilaPedagogicaTransicion(item.detalle || '', item.estado || '');
+          });
+        } else if (acta.ELEMENTOS_PEDAGOGICOS) {
+          // Respaldo si el registro proviene solo de texto plano separado por "|"
+          const partes = String(acta.ELEMENTOS_PEDAGOGICOS).split('|').map((p) => p.trim()).filter(Boolean);
+          if (partes.length > 0) {
+            tbody.innerHTML = '';
+            secuenciaFilaPedagogica = 0;
+            partes.forEach((p) => {
+              const sinIndice = p.replace(/^\d+\.\s*/, '');
+              const matchEst = sinIndice.match(/\[(BUENO|REGULAR|MALO)\]$/i);
+              const est = matchEst ? matchEst[1].toUpperCase() : '';
+              const det = sinIndice.replace(/\s*\[(BUENO|REGULAR|MALO)\]$/i, '').trim();
+              agregarFilaPedagogicaTransicion(det, est);
+            });
+          }
+        }
+      }
+    }
+
     // Restaurar cédula del docente
     const inputCC = document.getElementById('input-cc-docente');
     if (inputCC) {
@@ -318,7 +526,7 @@ window.FormsManager = (() => {
     return url;
   }
 
-  /* === SECCIÓN 5: REINICIO Y LIMPIEZA DEL FORMULARIO === */
+  /* === SECCIÓN 6: REINICIO Y LIMPIEZA DEL FORMULARIO === */
   function limpiarFormulario(resetearBienesQR = true) {
     estadoEdicion.idActa = '';
     estadoEdicion.fechaRegistro = '';
@@ -334,6 +542,9 @@ window.FormsManager = (() => {
     document.querySelectorAll('.formato-oficial').forEach((form) => {
       form.reset();
     });
+
+    // Restablecer la tabla pedagógica de Transición a 1 única fila limpia
+    resetearFilasPedagogicasTransicion();
 
     const inputCC = document.getElementById('input-cc-docente');
     if (inputCC) inputCC.value = '';
@@ -355,6 +566,17 @@ window.FormsManager = (() => {
     return Object.assign({}, estadoEdicion);
   }
 
+  function escaparAtributo(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // Inicializar delegación de tabla pedagógica de Transición al cargar módulo
+  inicializarTablaPedagogicaTransicion();
+
   return {
     cambiarDependencia,
     obtenerTipoActivo,
@@ -363,6 +585,8 @@ window.FormsManager = (() => {
     recopilarDatosFormulario,
     cargarActaEnFormulario,
     limpiarFormulario,
-    obtenerEstadoEdicion
+    obtenerEstadoEdicion,
+    agregarFilaPedagogicaTransicion,
+    resetearFilasPedagogicasTransicion
   };
 })();
