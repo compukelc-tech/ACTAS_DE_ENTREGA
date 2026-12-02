@@ -2,16 +2,19 @@
  * ============================================================================
  * SISTEMA DE ACTAS DE ENTREGA E INVENTARIO (CÓD. GA-R26) - ESCÁNER QR Y FOTOS
  * Institución Educativa San Francisco de Sales | Desarrollado por compukelc
- * Versión: 1.0.8 (Cuadro adaptable a imagen + Canvas tamaño real ligero)
+ * Versión: 1.0.10 (Bloqueo anti-duplicados en tiempo real + Canvas tamaño real)
  * ============================================================================
  */
 
 window.ScannerManager = (() => {
   /* === SECCIÓN 1: ESTADO INTERNO Y PARÁMETROS DE COMPRESIÓN === */
   let bienesVinculados = [];
+  const codigosEnProceso = new Set();
   let html5QrCode = null;
   let camaraActiva = false;
   let bloqueoLectura = false;
+  let ultimoCodigoEscaneado = '';
+  let timestampUltimoEscaneo = 0;
   let indiceFotoEnCurso = -1;
 
   // Conserva dimensiones reales (1:1) reduciendo peso mediante compresión JPEG en Canvas
@@ -140,7 +143,19 @@ window.ScannerManager = (() => {
 
   async function onScanSuccess(decodedText) {
     if (bloqueoLectura) return;
+
+    const codigoLimpio = extraerCodigoLimpio(decodedText).toUpperCase();
+    if (!codigoLimpio) return;
+
+    // Ignorar lecturas repetidas del mismo QR dentro de una ventana de 4.5 segundos
+    const ahora = Date.now();
+    if (codigoLimpio === ultimoCodigoEscaneado && (ahora - timestampUltimoEscaneo) < 4500) {
+      return;
+    }
+
     bloqueoLectura = true;
+    ultimoCodigoEscaneado = codigoLimpio;
+    timestampUltimoEscaneo = ahora;
 
     if (navigator.vibrate) {
       navigator.vibrate(120);
@@ -149,9 +164,10 @@ window.ScannerManager = (() => {
     try {
       await agregarBienPorQR(decodedText);
     } finally {
+      timestampUltimoEscaneo = Date.now();
       setTimeout(() => {
         bloqueoLectura = false;
-      }, 2200);
+      }, 2000);
     }
   }
 
@@ -173,21 +189,39 @@ window.ScannerManager = (() => {
       return;
     }
 
+    const codigoUpper = codigo.toUpperCase();
+
+    // 1. Evitar doble disparo mientras este mismo código ya está consultando al servidor
+    if (codigosEnProceso.has(codigoUpper)) {
+      return;
+    }
+
+    // 2. Evitar duplicados ya agregados en la lista del acta actual
     const yaExiste = bienesVinculados.some(
-      (b) => String(b.codigo).toUpperCase() === codigo.toUpperCase()
+      (b) => String(b.codigo).trim().toUpperCase() === codigoUpper
     );
 
     if (yaExiste) {
-      const continuar = confirm(
-        `El código ${codigo} ya está agregado en esta acta. ¿Deseas volver a consultarlo y añadirlo nuevamente?`
-      );
-      if (!continuar) return;
+      const inputManual = document.getElementById('input-codigo-qr-manual');
+      if (inputManual) inputManual.value = '';
+      alert(`El bien con código ${codigo} ya está registrado en esta acta.`);
+      return;
     }
+
+    codigosEnProceso.add(codigoUpper);
+    const btnManual = document.getElementById('btn-buscar-qr-manual');
+    if (btnManual) btnManual.disabled = true;
 
     try {
       mostrarLoader(`Consultando bien ${codigo} en base de datos...`);
       const resp = await window.ConfigManager.apiGet('consultarQR', { codigo });
       const bien = resp.bien || {};
+
+      // Verificación final antes de insertar por seguridad
+      const duplicadoFinal = bienesVinculados.some(
+        (b) => String(b.codigo).trim().toUpperCase() === codigoUpper
+      );
+      if (duplicadoFinal) return;
 
       // Si el bien trae imagen desde la base maestra, optimizar su peso vía Canvas en tamaño real
       let fotoOptimizada = bien.fotoBase64 || '';
@@ -221,6 +255,8 @@ window.ScannerManager = (() => {
     } catch (err) {
       alert(`Error al consultar QR (${codigo}): ${err.message}`);
     } finally {
+      codigosEnProceso.delete(codigoUpper);
+      if (btnManual) btnManual.disabled = false;
       ocultarLoader();
     }
   }
@@ -274,6 +310,9 @@ window.ScannerManager = (() => {
 
   function limpiarBienes() {
     bienesVinculados = [];
+    codigosEnProceso.clear();
+    ultimoCodigoEscaneado = '';
+    timestampUltimoEscaneo = 0;
     renderizarListaBienes();
   }
 
@@ -423,7 +462,6 @@ window.ScannerManager = (() => {
       const img = new Image();
       img.onerror = () => reject(new Error('Formato de imagen inválido.'));
       img.onload = () => {
-        // Mantiene tamaño real (naturalWidth x naturalHeight) salvo resoluciones extremas > 2560px
         let width = img.naturalWidth || img.width;
         let height = img.naturalHeight || img.height;
         const maxDim = COMPRESION_CONFIG.MAX_DIMENSION_SEGURIDAD;
@@ -439,7 +477,6 @@ window.ScannerManager = (() => {
         canvas.height = height;
         const ctx = canvas.getContext('2d');
 
-        // Fondo blanco para evitar fondos negros al convertir PNG transparentes a JPEG
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
