@@ -2,7 +2,7 @@
  * ============================================================================
  * SISTEMA DE ACTAS DE ENTREGA E INVENTARIO (CÓD. GA-R26) - GENERADOR DE PDF
  * Institución Educativa San Francisco de Sales | Desarrollado por compukelc
- * Versión: 1.0.4 (Ancho unificado 730px sin recortes laterales en móvil/PC)
+ * Versión: 1.0.8 (Cuadro adaptable sin recortes + Descarga PC/Móvil unificada)
  * ============================================================================
  */
 
@@ -152,7 +152,42 @@ window.PdfBuilder = (() => {
       ta.parentNode.replaceChild(bloqueTxt, ta);
     });
 
-    // 8. Reemplazar el lienzo de firma por la imagen Base64 de la firma
+    // 8. Ajustar tarjetas QR y cuadros de imagen para que NO recorten bordes ni se partan
+    clon.querySelectorAll('.qr-bien-card').forEach((card) => {
+      card.style.setProperty('height', 'auto', 'important');
+      card.style.setProperty('overflow', 'visible', 'important');
+      card.style.setProperty('break-inside', 'avoid', 'important');
+      card.style.setProperty('page-break-inside', 'avoid', 'important');
+      card.style.setProperty('margin-bottom', '10px', 'important');
+    });
+
+    clon.querySelectorAll('.qr-bien-body').forEach((body) => {
+      body.style.setProperty('display', 'flex', 'important');
+      body.style.setProperty('align-items', 'stretch', 'important');
+      body.style.setProperty('height', 'auto', 'important');
+    });
+
+    clon.querySelectorAll('.qr-bien-foto').forEach((fotoBox) => {
+      fotoBox.style.setProperty('width', '175px', 'important');
+      fotoBox.style.setProperty('min-width', '175px', 'important');
+      fotoBox.style.setProperty('height', 'auto', 'important');
+      fotoBox.style.setProperty('padding', '5px', 'important');
+      fotoBox.style.setProperty('display', 'flex', 'important');
+      fotoBox.style.setProperty('align-items', 'center', 'important');
+      fotoBox.style.setProperty('justify-content', 'center', 'important');
+      fotoBox.style.setProperty('box-sizing', 'border-box', 'important');
+    });
+
+    clon.querySelectorAll('.qr-bien-foto img').forEach((img) => {
+      img.style.setProperty('display', 'block', 'important');
+      img.style.setProperty('width', '100%', 'important');
+      img.style.setProperty('max-width', '100%', 'important');
+      img.style.setProperty('height', 'auto', 'important');
+      img.style.setProperty('max-height', '185px', 'important');
+      img.style.setProperty('object-fit', 'contain', 'important');
+    });
+
+    // 9. Reemplazar el lienzo de firma por la imagen Base64 de la firma
     const canvasClon = clon.querySelector('#canvas-firma');
     const imgGuardadaClon = clon.querySelector('#img-firma-guardada');
     if (canvasClon) {
@@ -175,7 +210,7 @@ window.PdfBuilder = (() => {
       imgGuardadaClon.remove();
     }
 
-    // 9. Proteger contra imágenes externas que no estén en Data URI Base64
+    // 10. Proteger contra imágenes externas que no estén en Data URI Base64
     clon.querySelectorAll('img').forEach((img) => {
       const src = img.getAttribute('src') || '';
       if (src && !src.startsWith('data:image')) {
@@ -189,7 +224,7 @@ window.PdfBuilder = (() => {
     stage.appendChild(clon);
     document.body.appendChild(stage);
 
-    // 10. Sincronizar el número total de páginas en el encabezado con la altura real medida
+    // 11. Sincronizar el número total de páginas en el encabezado con la altura real medida
     const alturaPx = clon.scrollHeight || 900;
     const paginasEstimadas = Math.max(1, Math.ceil(alturaPx / 915));
     const spanPag = clon.querySelector('.pag-dinamica');
@@ -215,7 +250,7 @@ window.PdfBuilder = (() => {
 
     try {
       const opciones = {
-        margin: [8, 8, 11, 8],
+        margin: [8, 8, 12, 8],
         filename: nombreArchivo,
         image: { type: 'jpeg', quality: 0.94 },
         html2canvas: {
@@ -276,8 +311,30 @@ window.PdfBuilder = (() => {
     }
   }
 
-  /* === SECCIÓN 3: MÉTODOS PÚBLICOS (BASE64 PARA DRIVE Y DESCARGA LOCAL) === */
-  function construirNombreArchivo(datosActa) {
+  /* === SECCIÓN 3: DESCARGA COMPATIBLE CON PC Y DISPOSITIVOS MÓVILES === */
+  function dispararDescargaBlobPdf(pdf, nombreArchivo) {
+    try {
+      const blob = pdf.output('blob');
+      const urlBlob = URL.createObjectURL(blob);
+      const enlace = document.createElement('a');
+      enlace.href = urlBlob;
+      enlace.download = nombreArchivo;
+      enlace.style.display = 'none';
+      document.body.appendChild(enlace);
+      enlace.click();
+
+      setTimeout(() => {
+        if (enlace.parentNode) enlace.parentNode.removeChild(enlace);
+        URL.revokeObjectURL(urlBlob);
+      }, 10000);
+    } catch (e) {
+      pdf.save(nombreArchivo);
+    }
+  }
+
+  /* === SECCIÓN 4: MÉTODOS PÚBLICOS (BASE64 PARA DRIVE Y DESCARGA LOCAL) === */
+  function construirNombreArchivo(datosActa, idActa = '') {
+    const prefijo = idActa ? `${idActa}_` : 'GA-R26_';
     const tipo = (datosActa && datosActa.TIPO_DEPENDENCIA) ? datosActa.TIPO_DEPENDENCIA : 'ACTA';
     const salon = (datosActa && datosActa.SALON_DEPENDENCIA) ? datosActa.SALON_DEPENDENCIA : 'DEPENDENCIA';
     const limpio = `${tipo}_${salon}`
@@ -285,7 +342,7 @@ window.PdfBuilder = (() => {
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-zA-Z0-9_-]+/g, '_')
       .replace(/^_+|_+$/g, '');
-    return `GA-R26_${limpio || 'ENTREGA'}.pdf`;
+    return `${prefijo}${limpio || 'ENTREGA'}.pdf`;
   }
 
   async function generarPdfBase64(datosActa, firmaDataUrl = '') {
@@ -299,16 +356,40 @@ window.PdfBuilder = (() => {
     return 'data:application/pdf;base64,' + rawDataUri.substring(idxBase64 + 7);
   }
 
-  async function descargarPdfLocal(datosActa, firmaDataUrl = '') {
-    const nombreArchivo = construirNombreArchivo(datosActa);
+  async function descargarPdfLocal(datosActa, firmaDataUrl = '', idActa = '') {
+    const nombreArchivo = construirNombreArchivo(datosActa, idActa);
     const pdf = await construirDocumentoPdf(nombreArchivo, firmaDataUrl);
-    pdf.save(nombreArchivo);
+    dispararDescargaBlobPdf(pdf, nombreArchivo);
     return nombreArchivo;
+  }
+
+  function descargarDesdeBase64(pdfBase64, nombreArchivo) {
+    const idx = String(pdfBase64 || '').indexOf('base64,');
+    if (idx === -1) return;
+    const raw = atob(pdfBase64.substring(idx + 7));
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) {
+      bytes[i] = raw.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: 'application/pdf' });
+    const urlBlob = URL.createObjectURL(blob);
+    const enlace = document.createElement('a');
+    enlace.href = urlBlob;
+    enlace.download = nombreArchivo;
+    enlace.style.display = 'none';
+    document.body.appendChild(enlace);
+    enlace.click();
+
+    setTimeout(() => {
+      if (enlace.parentNode) enlace.parentNode.removeChild(enlace);
+      URL.revokeObjectURL(urlBlob);
+    }, 10000);
   }
 
   return {
     generarPdfBase64,
     descargarPdfLocal,
+    descargarDesdeBase64,
     construirNombreArchivo
   };
 })();
