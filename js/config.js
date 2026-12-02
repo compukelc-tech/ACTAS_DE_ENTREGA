@@ -2,13 +2,13 @@
  * ============================================================================
  * SISTEMA DE ACTAS DE ENTREGA E INVENTARIO (CÓD. GA-R26) - CONFIGURACIÓN Y API
  * Institución Educativa San Francisco de Sales | Desarrollado por compukelc
- * Versión: 1.0.10 (Soporte formato Transición + Control de Roles + Auto-PWA)
+ * Versión: 1.0.11 (Calibración Hoja Oficio + Soporte Transición + Roles)
  * ============================================================================
  */
 
 /* === SECCIÓN 1: CONSTANTES GLOBALES E INSTITUCIONALES === */
 const APP_CONFIG = {
-  VERSION: '1.0.10',
+  VERSION: '1.0.11',
   STORAGE_KEY_API_URL: 'ga_r26_backend_exec_url',
   STORAGE_KEY_API_VER: 'ga_r26_backend_exec_ver',
   STORAGE_KEY_PWA_VER: 'ga_r26_pwa_installed_ver',
@@ -59,7 +59,7 @@ const APP_CONFIG = {
     AULA_HIBRIDA: {
       codigo: 'AULA_HIBRIDA',
       titulo: 'INVENTARIO AULA HÍBRIDA',
-      paginasBase: 2
+      paginasBase: 1
     }
   }
 };
@@ -74,7 +74,6 @@ window.ConfigManager = (() => {
     }
   })();
 
-  /* --- Control de Acceso (Administrador vs. Pase Docente) --- */
   function esEnlaceDocente() {
     const params = new URLSearchParams(window.location.search);
     const val = (params.get(APP_CONFIG.ACCESO.PARAM_ACCESO) || '').toLowerCase();
@@ -106,7 +105,6 @@ window.ConfigManager = (() => {
     return `${base}?${APP_CONFIG.ACCESO.PARAM_ACCESO}=${APP_CONFIG.ACCESO.VALOR_DOCENTE}`;
   }
 
-  /* --- Gestión de URL /exec --- */
   function getApiUrl() {
     const guardada = (localStorage.getItem(APP_CONFIG.STORAGE_KEY_API_URL) || '').trim();
     if (guardada) return guardada;
@@ -126,7 +124,6 @@ window.ConfigManager = (() => {
     return limpia;
   }
 
-  /* --- Comunicación HTTP con Google Apps Script --- */
   async function apiGet(action, params = {}, customBaseUrl = '') {
     const baseUrl = (customBaseUrl || getApiUrl()).trim();
     if (!baseUrl) {
