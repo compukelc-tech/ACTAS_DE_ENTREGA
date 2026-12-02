@@ -2,7 +2,7 @@
  * ============================================================================
  * SISTEMA DE ACTAS DE ENTREGA E INVENTARIO (CÓD. GA-R26) - CONTROLADOR PRINCIPAL
  * Institución Educativa San Francisco de Sales | Desarrollado por compukelc
- * Versión: 1.0.2
+ * Versión: 1.0.7 (Roles Admin/Docente + Auto-actualización PWA)
  * ============================================================================
  */
 
@@ -15,6 +15,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let ultX = 0;
   let ultY = 0;
   let eventoInstalacionPwa = null;
+  let recargaPwaEnCurso = false;
 
   // Mostrar versión activa en la barra superior
   const badgeVersion = document.getElementById('badge-version');
@@ -22,7 +23,7 @@ document.addEventListener('DOMContentLoaded', () => {
     badgeVersion.textContent = `v${window.ConfigManager.APP_CONFIG.VERSION}`;
   }
 
-  /* === SECCIÓN 2: DETECCIÓN E INSTALACIÓN NATIVA PWA === */
+  /* === SECCIÓN 2: DETECCIÓN, INSTALACIÓN Y ACTUALIZACIÓN FORZADA PWA === */
   function inicializarInstaladorPwa() {
     const btnInstalar = document.getElementById('btn-instalar-pwa');
     if (!btnInstalar) return;
@@ -49,7 +50,138 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  /* === SECCIÓN 3: INICIALIZACIÓN DE LIENZO TÁCTIL PARA FIRMA DOCENTE === */
+  function inicializarActualizacionForzadaPwa() {
+    const versionActual = window.ConfigManager.APP_CONFIG.VERSION;
+    const keyVer = window.ConfigManager.APP_CONFIG.STORAGE_KEY_PWA_VER;
+    const versionGuardada = localStorage.getItem(keyVer);
+
+    // Sincronizar versión instalada en localStorage
+    if (versionGuardada !== versionActual) {
+      localStorage.setItem(keyVer, versionActual);
+    }
+
+    if (!('serviceWorker' in navigator)) return;
+
+    const dispararRecargaLimpia = () => {
+      if (recargaPwaEnCurso) return;
+      recargaPwaEnCurso = true;
+      mostrarLoader('Actualizando aplicación a la versión más reciente...');
+      setTimeout(() => {
+        window.location.reload();
+      }, 600);
+    };
+
+    // 1. Escuchar notificación directa del Service Worker al activarse nueva caché
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'PWA_ACTUALIZADA') {
+        const verSw = String(event.data.version || '');
+        if (verSw && !verSw.endsWith(versionActual)) {
+          dispararRecargaLimpia();
+        }
+      }
+    });
+
+    // 2. Recargar automáticamente si cambia el controlador activo (nueva versión desplegada)
+    let teniaControladorPrevio = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (teniaControladorPrevio) {
+        dispararRecargaLimpia();
+      }
+      teniaControladorPrevio = true;
+    });
+  }
+
+  /* === SECCIÓN 3: CONTROL DE ACCESO (ADMINISTRADOR VS. PASE DOCENTE) === */
+  function aplicarPermisosInterfaz() {
+    const esAdmin = window.ConfigManager.esModoAdmin();
+    const esLinkDocente = window.ConfigManager.esEnlaceDocente();
+
+    document.querySelectorAll('.admin-only').forEach((el) => {
+      el.classList.toggle('hidden', !esAdmin);
+    });
+
+    const btnAdmin = document.getElementById('btn-acceso-admin');
+    if (btnAdmin) {
+      // En el enlace exclusivo de docentes se oculta el botón Admin para mantener la vista limpia
+      btnAdmin.classList.toggle('hidden', esAdmin || esLinkDocente);
+    }
+
+    if (!esAdmin) {
+      // Garantizar que un docente nunca permanezca en la vista de historial ni en modo edición
+      const vistaHist = document.getElementById('vista-historial');
+      if (vistaHist && !vistaHist.classList.contains('hidden')) {
+        cambiarVista('vista-formulario');
+      }
+      const bannerEdicion = document.getElementById('banner-edicion');
+      if (bannerEdicion && !bannerEdicion.classList.contains('hidden')) {
+        limpiarPadFirma();
+        window.FormsManager.limpiarFormulario(true);
+      }
+    }
+  }
+
+  function abrirModalAdmin() {
+    const modal = document.getElementById('modal-admin-login');
+    const inputPin = document.getElementById('input-pin-admin');
+    const estadoBox = document.getElementById('estado-login-admin');
+
+    if (inputPin) inputPin.value = '';
+    if (estadoBox) {
+      estadoBox.className = 'status-box hidden';
+      estadoBox.textContent = '';
+    }
+    if (modal) {
+      modal.classList.remove('hidden');
+      setTimeout(() => inputPin && inputPin.focus(), 80);
+    }
+  }
+
+  function cerrarModalAdmin() {
+    const modal = document.getElementById('modal-admin-login');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function confirmarLoginAdmin() {
+    const inputPin = document.getElementById('input-pin-admin');
+    const estadoBox = document.getElementById('estado-login-admin');
+    const pin = inputPin ? inputPin.value : '';
+
+    if (window.ConfigManager.validarPinAdmin(pin)) {
+      cerrarModalAdmin();
+      aplicarPermisosInterfaz();
+    } else if (estadoBox) {
+      estadoBox.className = 'status-box error';
+      estadoBox.textContent = 'PIN incorrecto. Acceso denegado.';
+      if (inputPin) {
+        inputPin.value = '';
+        inputPin.focus();
+      }
+    }
+  }
+
+  function salirModoAdmin() {
+    window.ConfigManager.cerrarSesionAdmin();
+    limpiarPadFirma();
+    window.FormsManager.limpiarFormulario(true);
+    cambiarVista('vista-formulario');
+    aplicarPermisosInterfaz();
+  }
+
+  async function copiarEnlaceDocente() {
+    const enlace = window.ConfigManager.obtenerEnlaceDocente();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(enlace);
+        alert(`Enlace para docentes copiado al portapapeles:\n\n${enlace}\n\nYa puedes pegarlo y enviarlo por WhatsApp.`);
+      } else {
+        window.prompt('Copia este enlace y compártelo con los docentes:', enlace);
+      }
+    } catch (e) {
+      window.prompt('Copia este enlace y compártelo con los docentes:', enlace);
+    }
+  }
+
+  /* === SECCIÓN 4: INICIALIZACIÓN DE LIENZO TÁCTIL PARA FIRMA DOCENTE === */
   function inicializarPadFirma() {
     if (!canvasFirma || !ctxFirma) return;
 
@@ -143,8 +275,13 @@ document.addEventListener('DOMContentLoaded', () => {
     return '';
   }
 
-  /* === SECCIÓN 4: NAVEGACIÓN ENTRE VISTAS Y MODAL DE CONFIGURACIÓN API === */
+  /* === SECCIÓN 5: NAVEGACIÓN ENTRE VISTAS Y MODAL DE CONFIGURACIÓN API === */
   function cambiarVista(idVistaObjetivo) {
+    if (idVistaObjetivo === 'vista-historial' && !window.ConfigManager.esModoAdmin()) {
+      abrirModalAdmin();
+      return;
+    }
+
     const vistaForm = document.getElementById('vista-formulario');
     const vistaHist = document.getElementById('vista-historial');
 
@@ -163,6 +300,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function abrirModalApi() {
+    if (!window.ConfigManager.esModoAdmin()) {
+      abrirModalAdmin();
+      return;
+    }
+
     const modal = document.getElementById('modal-api');
     const inputUrl = document.getElementById('input-api-url');
     const estadoBox = document.getElementById('estado-conexion-api');
@@ -225,11 +367,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  /* === SECCIÓN 5: GUARDAR ACTA + PDF EN GOOGLE DRIVE Y EXCEL === */
+  /* === SECCIÓN 6: GUARDAR ACTA + PDF EN GOOGLE DRIVE Y EXCEL === */
   async function guardarActaCompleta() {
     if (!window.ConfigManager.getApiUrl()) {
-      alert('Configura primero la URL /exec del backend en el botón "API".');
-      abrirModalApi();
+      alert('El sistema no tiene configurada la conexión con el servidor. Contacte al administrador.');
+      if (window.ConfigManager.esModoAdmin()) {
+        abrirModalApi();
+      }
       return;
     }
 
@@ -241,6 +385,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!resultadoForm.valido) {
       alert(resultadoForm.error);
       return;
+    }
+
+    const esAdmin = window.ConfigManager.esModoAdmin();
+    // Si es docente, garantizar siempre creación de acta nueva (nunca sobrescribir)
+    if (!esAdmin) {
+      resultadoForm.acta.ID_ACTA = '';
     }
 
     const bienesQR = window.ScannerManager.obtenerListaBienes();
@@ -267,13 +417,35 @@ document.addEventListener('DOMContentLoaded', () => {
       const respuesta = await window.ConfigManager.apiPost(payload);
 
       ocultarLoader();
-      alert(
-        `${respuesta.mensaje}\n` +
-        `ID Registro: ${respuesta.idActa}\n` +
-        `Bienes QR vinculados: ${respuesta.totalBienesQR}`
-      );
 
-      await abrirActaParaEdicion(respuesta.idActa, false);
+      if (esAdmin) {
+        alert(
+          `${respuesta.mensaje}\n` +
+          `ID Registro: ${respuesta.idActa}\n` +
+          `Bienes QR vinculados: ${respuesta.totalBienesQR}`
+        );
+        await abrirActaParaEdicion(respuesta.idActa, false);
+      } else {
+        const deseaPdf = confirm(
+          `¡Acta registrada correctamente!\n` +
+          `ID de Registro: ${respuesta.idActa}\n` +
+          `Bienes QR vinculados: ${respuesta.totalBienesQR}\n\n` +
+          `¿Deseas descargar una copia en PDF en este dispositivo?`
+        );
+        if (deseaPdf) {
+          try {
+            mostrarLoader('Descargando copia PDF...');
+            await window.PdfBuilder.descargarPdfLocal(resultadoForm.acta, firmaParaPdf);
+          } catch (e) {
+            // Ignorar si el usuario cancela la descarga
+          } finally {
+            ocultarLoader();
+          }
+        }
+        limpiarPadFirma();
+        window.FormsManager.limpiarFormulario(true);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     } catch (err) {
       ocultarLoader();
       alert('Error al guardar el acta: ' + err.message);
@@ -302,8 +474,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  /* === SECCIÓN 6: CONSULTA, EDICIÓN Y ELIMINACIÓN DESDE EXCEL (CRUD) === */
+  /* === SECCIÓN 7: CONSULTA, EDICIÓN Y ELIMINACIÓN DESDE EXCEL (SOLO ADMIN) === */
   async function cargarListaHistorial() {
+    if (!window.ConfigManager.esModoAdmin()) return;
+
     const tbody = document.getElementById('tbody-historial');
     if (!tbody) return;
 
@@ -397,6 +571,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function abrirActaParaEdicion(idActa, mostrarAviso = true) {
+    if (!window.ConfigManager.esModoAdmin()) {
+      alert('Solo el administrador puede editar actas guardadas.');
+      return;
+    }
+
     try {
       mostrarLoader(`Cargando datos completos de ${idActa}...`);
       const resp = await window.ConfigManager.apiGet('obtenerActa', { idActa });
@@ -419,6 +598,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function confirmarEliminarActa(idActa) {
+    if (!window.ConfigManager.esModoAdmin()) {
+      alert('Solo el administrador puede eliminar registros.');
+      return;
+    }
+
     const seguro = confirm(
       `¿Estás seguro de eliminar el registro ${idActa} y sus bienes QR vinculados de la hoja de cálculo?`
     );
@@ -438,17 +622,33 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  /* === SECCIÓN 7: ENLACE DE EVENTOS DE INTERFAZ === */
+  /* === SECCIÓN 8: ENLACE DE EVENTOS DE INTERFAZ === */
   function enlazarEventos() {
     document.querySelectorAll('.tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => cambiarVista(btn.dataset.vista));
     });
 
+    // Eventos de Control de Acceso Admin / Docente
+    document.getElementById('btn-acceso-admin')?.addEventListener('click', abrirModalAdmin);
+    document.getElementById('btn-cerrar-modal-admin')?.addEventListener('click', cerrarModalAdmin);
+    document.getElementById('btn-cancelar-modal-admin')?.addEventListener('click', cerrarModalAdmin);
+    document.getElementById('btn-confirmar-pin-admin')?.addEventListener('click', confirmarLoginAdmin);
+    document.getElementById('input-pin-admin')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        confirmarLoginAdmin();
+      }
+    });
+    document.getElementById('btn-salir-admin')?.addEventListener('click', salirModoAdmin);
+    document.getElementById('btn-copiar-link-docente')?.addEventListener('click', copiarEnlaceDocente);
+
+    // Eventos de Modal API
     document.getElementById('btn-config-api')?.addEventListener('click', abrirModalApi);
     document.getElementById('btn-cerrar-modal-api')?.addEventListener('click', cerrarModalApi);
     document.getElementById('btn-probar-api')?.addEventListener('click', probarConexionApi);
     document.getElementById('btn-guardar-api')?.addEventListener('click', guardarUrlApi);
 
+    // Selector de Dependencia
     document.querySelectorAll('.dep-option').forEach((btn) => {
       btn.addEventListener('click', () => {
         window.FormsManager.cambiarDependencia(btn.dataset.dep);
@@ -462,6 +662,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('btn-limpiar-firma')?.addEventListener('click', limpiarPadFirma);
 
+    // Controles de Escáner QR
     document.getElementById('btn-abrir-camara-qr')?.addEventListener('click', () => {
       window.ScannerManager.iniciarCamara();
     });
@@ -482,6 +683,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
+    // Acciones principales
     document.getElementById('btn-guardar-acta')?.addEventListener('click', guardarActaCompleta);
     document.getElementById('btn-descargar-pdf')?.addEventListener('click', descargarSoloPdf);
 
@@ -492,6 +694,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
+    // Controles de Historial
     document.getElementById('btn-refrescar-historial')?.addEventListener('click', cargarListaHistorial);
     document.getElementById('filtro-tipo-historial')?.addEventListener('change', cargarListaHistorial);
 
@@ -502,7 +705,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  /* === SECCIÓN 8: UTILIDADES DE INTERFAZ Y ARRANQUE === */
+  /* === SECCIÓN 9: UTILIDADES DE INTERFAZ Y ARRANQUE === */
   function mostrarLoader(msg) {
     const loader = document.getElementById('loader-global');
     const txt = document.getElementById('loader-mensaje');
@@ -527,11 +730,13 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   inicializarInstaladorPwa();
+  inicializarActualizacionForzadaPwa();
   inicializarPadFirma();
   enlazarEventos();
   window.FormsManager.cambiarDependencia('SALON');
+  aplicarPermisosInterfaz();
 
-  if (!window.ConfigManager.getApiUrl()) {
+  if (!window.ConfigManager.getApiUrl() && window.ConfigManager.esModoAdmin()) {
     abrirModalApi();
   }
 });
