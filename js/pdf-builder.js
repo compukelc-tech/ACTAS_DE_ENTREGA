@@ -2,19 +2,55 @@
  * ============================================================================
  * SISTEMA DE ACTAS DE ENTREGA E INVENTARIO (CÓD. GA-R26) - GENERADOR DE PDF
  * Institución Educativa San Francisco de Sales | Desarrollado por compukelc
- * Versión: 1.0.11 (Formato Oficio Estándar 215.9x355.6mm + Paginación exacta)
+ * Versión: 1.0.12 (División limpia de tablas con encabezado + Firma Drive Base64)
  * ============================================================================
  */
 
 window.PdfBuilder = (() => {
-  /* === SECCIÓN 1: PAGINACIÓN DETERMINÍSTICA EN HOJA OFICIO ESTÁNDAR === */
+  /* === SECCIÓN 1: CONVERSIÓN SEGURA DE IMAGEN REMOTA (FIRMA DRIVE) A BASE64 === */
+  function convertirImagenUrlABase64(url) {
+    return new Promise((resolve) => {
+      if (!url) {
+        resolve('');
+        return;
+      }
+      if (String(url).startsWith('data:image')) {
+        resolve(url);
+        return;
+      }
+
+      const timer = setTimeout(() => resolve(''), 2800);
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        clearTimeout(timer);
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth || img.width || 380;
+          canvas.height = img.naturalHeight || img.height || 120;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          resolve(canvas.toDataURL('image/png'));
+        } catch (e) {
+          resolve('');
+        }
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        resolve('');
+      };
+      img.src = url;
+    });
+  }
+
+  /* === SECCIÓN 2: PAGINACIÓN DETERMINÍSTICA EN HOJA OFICIO ESTÁNDAR === */
   function aplicarSaltosDePaginaExactos(clon, anchoPdfPx) {
     // Hoja Oficio Estándar (Legal): 215.9mm x 355.6mm
     // Márgenes [8, 8, 12, 8] mm => área útil: 199.9mm ancho x 335.6mm alto
     const ANCHO_UTIL_MM = 199.9;
     const ALTO_UTIL_MM = 335.6;
     const EXACT_PAGE_PX = Math.floor(anchoPdfPx * (ALTO_UTIL_MM / ANCHO_UTIL_MM));
-    const MARGEN_SEGURIDAD_PX = 22;
+    const MARGEN_SEGURIDAD_PX = 24;
 
     // Bloques indivisibles en orden visual de aparición
     const candidatos = Array.from(
@@ -22,7 +58,7 @@ window.PdfBuilder = (() => {
         '.tbl-institucional, .tbl-datos-generales, .tbl-grid, .fila-pedagogica-item, .clausula-box, .obs-box, .firma-section, .anexo-header, .qr-bien-card'
       )
     ).filter((el) => {
-      // Si la tabla contiene filas pedagógicas dinámicas, evaluar fila por fila
+      // Si la tabla contiene filas pedagógicas dinámicas, evaluar fila por fila para dividir limpiamente
       if (el.classList.contains('tbl-grid') && el.querySelector('.fila-pedagogica-item')) {
         return false;
       }
@@ -30,6 +66,8 @@ window.PdfBuilder = (() => {
     });
 
     candidatos.forEach((bloque) => {
+      if (!bloque.isConnected) return;
+
       const clonRect = clon.getBoundingClientRect();
       const rect = bloque.getBoundingClientRect();
       const relTop = rect.top - clonRect.top;
@@ -46,24 +84,10 @@ window.PdfBuilder = (() => {
 
       // Si el bloque cruza el límite inferior de la hoja Oficio actual, empujarlo completo a la siguiente
       if (posicionEnPagina > 24 && (posicionEnPagina + alturaTotalBloque + MARGEN_SEGURIDAD_PX) > EXACT_PAGE_PX) {
-        const saltoNecesario = Math.ceil(EXACT_PAGE_PX - posicionEnPagina) + 6;
-
-        if (bloque.tagName === 'TR') {
-          // Dentro de <tbody> no es válido insertar <div>; se expande la fila previa para empujar este <tr>
-          const filaAnterior = bloque.previousElementSibling;
-          if (filaAnterior && filaAnterior.tagName === 'TR') {
-            filaAnterior.querySelectorAll('td, th').forEach((celda) => {
-              const padActual = parseFloat(window.getComputedStyle(celda).paddingBottom) || 4;
-              celda.style.setProperty('padding-bottom', `${padActual + saltoNecesario}px`, 'important');
-            });
-          } else {
-            const tablaPadre = bloque.closest('table');
-            if (tablaPadre && tablaPadre.parentNode) {
-              const spacer = crearEspaciadorPagina(saltoNecesario);
-              tablaPadre.parentNode.insertBefore(spacer, tablaPadre);
-            }
-          }
+        if (bloque.tagName === 'TR' && bloque.classList.contains('fila-pedagogica-item')) {
+          dividirTablaEnFilaPedagogica(bloque, clon, EXACT_PAGE_PX);
         } else if (bloque.parentNode) {
+          const saltoNecesario = Math.ceil(EXACT_PAGE_PX - posicionEnPagina) + 6;
           const spacer = crearEspaciadorPagina(saltoNecesario);
           bloque.parentNode.insertBefore(spacer, bloque);
         }
@@ -73,6 +97,68 @@ window.PdfBuilder = (() => {
     const alturaFinal = clon.scrollHeight || EXACT_PAGE_PX;
     const totalPaginas = Math.max(1, Math.ceil((alturaFinal - 28) / EXACT_PAGE_PX));
     return { totalPaginas, pageHeightPx: EXACT_PAGE_PX };
+  }
+
+  /**
+   * Cierra limpiamente la tabla actual antes de la fila que desborda, salta a la siguiente
+   * hoja Oficio y abre una nueva tabla con el mismo encabezado oficial (<thead>).
+   */
+  function dividirTablaEnFilaPedagogica(filaDesbordada, clon, exactPagePx) {
+    const tablaActual = filaDesbordada.closest('table');
+    const tbodyActual = filaDesbordada.parentNode;
+    if (!tablaActual || !tbodyActual || !tablaActual.parentNode) return;
+
+    const clonRect = clon.getBoundingClientRect();
+
+    // Si es la primera fila de la tabla, mover toda la tabla completa (con su encabezado) a la siguiente hoja
+    if (!filaDesbordada.previousElementSibling) {
+      const rectTabla = tablaActual.getBoundingClientRect();
+      const relTopTabla = rectTabla.top - clonRect.top;
+      const posTablaEnPagina = relTopTabla - (Math.floor(relTopTabla / exactPagePx) * exactPagePx);
+      if (posTablaEnPagina > 24) {
+        const saltoTabla = Math.ceil(exactPagePx - posTablaEnPagina) + 6;
+        tablaActual.parentNode.insertBefore(crearEspaciadorPagina(saltoTabla), tablaActual);
+      }
+      return;
+    }
+
+    // 1. Crear nueva tabla continuación con las mismas clases y estilos
+    const nuevaTabla = document.createElement('table');
+    nuevaTabla.className = tablaActual.className;
+    if (tablaActual.getAttribute('style')) {
+      nuevaTabla.setAttribute('style', tablaActual.getAttribute('style'));
+    }
+
+    // 2. Clonar el encabezado oficial (<thead>) para que la nueva página tenga cabecera completa
+    const theadOriginal = tablaActual.querySelector('thead');
+    if (theadOriginal) {
+      nuevaTabla.appendChild(theadOriginal.cloneNode(true));
+    }
+
+    // 3. Crear nuevo <tbody> y trasladar esta fila y todas las siguientes
+    const nuevoTbody = document.createElement('tbody');
+    let cursor = filaDesbordada;
+    while (cursor) {
+      const siguiente = cursor.nextElementSibling;
+      nuevoTbody.appendChild(cursor);
+      cursor = siguiente;
+    }
+    nuevaTabla.appendChild(nuevoTbody);
+
+    // 4. Cerrar margen inferior de la tabla superior e insertar espaciador + nueva tabla
+    tablaActual.style.setProperty('margin-bottom', '0px', 'important');
+
+    const rectCorte = tablaActual.getBoundingClientRect();
+    const finTablaActual = rectCorte.bottom - clonRect.top;
+    const posFinEnPagina = finTablaActual - (Math.floor(finTablaActual / exactPagePx) * exactPagePx);
+    const saltoExacto = Math.max(8, Math.ceil(exactPagePx - posFinEnPagina) + 6);
+
+    const spacer = crearEspaciadorPagina(saltoExacto);
+    const padre = tablaActual.parentNode;
+    const nodoSiguiente = tablaActual.nextSibling;
+
+    padre.insertBefore(spacer, nodoSiguiente);
+    padre.insertBefore(nuevaTabla, nodoSiguiente);
   }
 
   function crearEspaciadorPagina(alturaPx) {
@@ -87,8 +173,8 @@ window.PdfBuilder = (() => {
     return spacer;
   }
 
-  /* === SECCIÓN 2: CREACIÓN DE CLON LIMPIO EN ESCENARIO FIJO (0,0) === */
-  function crearEscenarioClonadoPdf(wrapper, firmaDataUrl) {
+  /* === SECCIÓN 3: CREACIÓN DE CLON LIMPIO EN ESCENARIO FIJO (0,0) === */
+  function crearEscenarioClonadoPdf(wrapper, firmaBase64Limpia) {
     const ANCHO_PDF_PX = 730;
 
     // 1. Crear escenario anclado en (0,0) detrás del #loader-global (z-index: 500)
@@ -289,9 +375,9 @@ window.PdfBuilder = (() => {
     const canvasClon = clon.querySelector('#canvas-firma');
     const imgGuardadaClon = clon.querySelector('#img-firma-guardada');
     if (canvasClon) {
-      if (firmaDataUrl) {
+      if (firmaBase64Limpia) {
         const imgFirma = document.createElement('img');
-        imgFirma.src = firmaDataUrl;
+        imgFirma.src = firmaBase64Limpia;
         imgFirma.style.maxWidth = '310px';
         imgFirma.style.maxHeight = '90px';
         imgFirma.style.display = 'block';
@@ -308,8 +394,8 @@ window.PdfBuilder = (() => {
       imgGuardadaClon.remove();
     }
 
-    // 10. Proteger contra imágenes externas que no estén en Data URI Base64
-    clon.querySelectorAll('img').forEach((img) => {
+    // 10. Proteger contra imágenes externas en tarjetas QR que no estén en Data URI Base64
+    clon.querySelectorAll('.qr-bien-foto img').forEach((img) => {
       const src = img.getAttribute('src') || '';
       if (src && !src.startsWith('data:image')) {
         const aviso = document.createElement('div');
@@ -322,7 +408,7 @@ window.PdfBuilder = (() => {
     stage.appendChild(clon);
     document.body.appendChild(stage);
 
-    // 11. Calcular saltos de página exactos en hoja Oficio antes de capturar
+    // 11. Calcular saltos de página exactos y división limpia de tablas en hoja Oficio
     const { totalPaginas } = aplicarSaltosDePaginaExactos(clon, ANCHO_PDF_PX);
     const spanPag = clon.querySelector('.pag-dinamica');
     if (spanPag) {
@@ -332,7 +418,7 @@ window.PdfBuilder = (() => {
     return { stage, clon, anchoPdfPx: ANCHO_PDF_PX };
   }
 
-  /* === SECCIÓN 3: CONSTRUCCIÓN DEL PDF OFICIO Y NUMERACIÓN DE PÁGINAS === */
+  /* === SECCIÓN 4: CONSTRUCCIÓN DEL PDF OFICIO Y NUMERACIÓN DE PÁGINAS === */
   async function construirDocumentoPdf(nombreArchivo, firmaDataUrl = '') {
     if (typeof html2pdf === 'undefined') {
       throw new Error('La librería html2pdf.js aún no ha terminado de cargar.');
@@ -343,7 +429,10 @@ window.PdfBuilder = (() => {
       throw new Error('No se encontró el contenedor del acta para exportar.');
     }
 
-    const { stage, clon, anchoPdfPx } = crearEscenarioClonadoPdf(wrapper, firmaDataUrl);
+    // Convertir firma remota a Base64 si proviene de Drive
+    const firmaBase64Limpia = await convertirImagenUrlABase64(firmaDataUrl);
+
+    const { stage, clon, anchoPdfPx } = crearEscenarioClonadoPdf(wrapper, firmaBase64Limpia);
 
     try {
       const opciones = {
@@ -401,7 +490,7 @@ window.PdfBuilder = (() => {
     }
   }
 
-  /* === SECCIÓN 4: DESCARGA COMPATIBLE CON PC Y DISPOSITIVOS MÓVILES === */
+  /* === SECCIÓN 5: DESCARGA COMPATIBLE CON PC Y DISPOSITIVOS MÓVILES === */
   function dispararDescargaBlobPdf(pdf, nombreArchivo) {
     try {
       const blob = pdf.output('blob');
@@ -422,7 +511,7 @@ window.PdfBuilder = (() => {
     }
   }
 
-  /* === SECCIÓN 5: MÉTODOS PÚBLICOS (BASE64 PARA DRIVE Y DESCARGA LOCAL) === */
+  /* === SECCIÓN 6: MÉTODOS PÚBLICOS (BASE64 PARA DRIVE Y DESCARGA LOCAL) === */
   function construirNombreArchivo(datosActa, idActa = '') {
     const prefijo = idActa ? `${idActa}_` : 'GA-R26_';
     const tipo = (datosActa && datosActa.TIPO_DEPENDENCIA) ? datosActa.TIPO_DEPENDENCIA : 'ACTA';
