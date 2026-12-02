@@ -2,25 +2,27 @@
  * ============================================================================
  * SISTEMA DE ACTAS DE ENTREGA E INVENTARIO (CÓD. GA-R26) - GENERADOR DE PDF
  * Institución Educativa San Francisco de Sales | Desarrollado por compukelc
- * Versión: 1.0.10 (Paginación determinística anti-cortes + Cuadro adaptable)
+ * Versión: 1.0.11 (Formato Oficio Estándar 215.9x355.6mm + Paginación exacta)
  * ============================================================================
  */
 
 window.PdfBuilder = (() => {
-  /* === SECCIÓN 1: PAGINACIÓN DETERMINÍSTICA PARA EVITAR CORTES EN TARJETAS === */
+  /* === SECCIÓN 1: PAGINACIÓN DETERMINÍSTICA EN HOJA OFICIO ESTÁNDAR === */
   function aplicarSaltosDePaginaExactos(clon, anchoPdfPx) {
-    // Hoja Carta: 215.9mm x 279.4mm; márgenes [8, 8, 12, 8] => área útil 199.9mm x 259.4mm
-    const ALTO_UTIL_MM = 259.4;
+    // Hoja Oficio Estándar (Legal): 215.9mm x 355.6mm
+    // Márgenes [8, 8, 12, 8] mm => área útil: 199.9mm ancho x 335.6mm alto
     const ANCHO_UTIL_MM = 199.9;
-    const PAGE_HEIGHT_PX = Math.floor(anchoPdfPx * (ALTO_UTIL_MM / ANCHO_UTIL_MM)) - 14;
+    const ALTO_UTIL_MM = 335.6;
+    const EXACT_PAGE_PX = Math.floor(anchoPdfPx * (ALTO_UTIL_MM / ANCHO_UTIL_MM));
+    const MARGEN_SEGURIDAD_PX = 22;
 
-    // Seleccionar bloques indivisibles en orden visual de aparición
+    // Bloques indivisibles en orden visual de aparición
     const candidatos = Array.from(
       clon.querySelectorAll(
         '.tbl-institucional, .tbl-datos-generales, .tbl-grid, .fila-pedagogica-item, .clausula-box, .obs-box, .firma-section, .anexo-header, .qr-bien-card'
       )
     ).filter((el) => {
-      // Si la tabla contiene filas pedagógicas dinámicas, paginar fila por fila y no la tabla entera
+      // Si la tabla contiene filas pedagógicas dinámicas, evaluar fila por fila
       if (el.classList.contains('tbl-grid') && el.querySelector('.fila-pedagogica-item')) {
         return false;
       }
@@ -31,32 +33,58 @@ window.PdfBuilder = (() => {
       const clonRect = clon.getBoundingClientRect();
       const rect = bloque.getBoundingClientRect();
       const relTop = rect.top - clonRect.top;
-      const height = rect.height;
 
-      if (height <= 0 || height >= PAGE_HEIGHT_PX) return;
+      const estilo = window.getComputedStyle(bloque);
+      const marginBottom = parseFloat(estilo.marginBottom) || 0;
+      const alturaTotalBloque = rect.height + marginBottom;
 
-      const indicePagina = Math.floor(relTop / PAGE_HEIGHT_PX);
-      const inicioPaginaActual = indicePagina * PAGE_HEIGHT_PX;
+      if (alturaTotalBloque <= 0 || alturaTotalBloque >= EXACT_PAGE_PX) return;
+
+      const indicePagina = Math.floor(relTop / EXACT_PAGE_PX);
+      const inicioPaginaActual = indicePagina * EXACT_PAGE_PX;
       const posicionEnPagina = relTop - inicioPaginaActual;
 
-      // Si el bloque cruza el límite inferior de la página actual, empujarlo íntegro a la siguiente
-      if (posicionEnPagina > 18 && (posicionEnPagina + height) > PAGE_HEIGHT_PX) {
-        const alturaEspaciador = Math.ceil(PAGE_HEIGHT_PX - posicionEnPagina) + 4;
-        const spacer = document.createElement('div');
-        spacer.className = 'pdf-auto-spacer';
-        spacer.style.display = 'block';
-        spacer.style.width = '100%';
-        spacer.style.height = `${alturaEspaciador}px`;
-        spacer.style.margin = '0';
-        spacer.style.padding = '0';
-        spacer.style.border = 'none';
-        bloque.parentNode.insertBefore(spacer, bloque);
+      // Si el bloque cruza el límite inferior de la hoja Oficio actual, empujarlo completo a la siguiente
+      if (posicionEnPagina > 24 && (posicionEnPagina + alturaTotalBloque + MARGEN_SEGURIDAD_PX) > EXACT_PAGE_PX) {
+        const saltoNecesario = Math.ceil(EXACT_PAGE_PX - posicionEnPagina) + 6;
+
+        if (bloque.tagName === 'TR') {
+          // Dentro de <tbody> no es válido insertar <div>; se expande la fila previa para empujar este <tr>
+          const filaAnterior = bloque.previousElementSibling;
+          if (filaAnterior && filaAnterior.tagName === 'TR') {
+            filaAnterior.querySelectorAll('td, th').forEach((celda) => {
+              const padActual = parseFloat(window.getComputedStyle(celda).paddingBottom) || 4;
+              celda.style.setProperty('padding-bottom', `${padActual + saltoNecesario}px`, 'important');
+            });
+          } else {
+            const tablaPadre = bloque.closest('table');
+            if (tablaPadre && tablaPadre.parentNode) {
+              const spacer = crearEspaciadorPagina(saltoNecesario);
+              tablaPadre.parentNode.insertBefore(spacer, tablaPadre);
+            }
+          }
+        } else if (bloque.parentNode) {
+          const spacer = crearEspaciadorPagina(saltoNecesario);
+          bloque.parentNode.insertBefore(spacer, bloque);
+        }
       }
     });
 
-    const alturaTotal = clon.scrollHeight || PAGE_HEIGHT_PX;
-    const totalPaginas = Math.max(1, Math.ceil((alturaTotal - 24) / PAGE_HEIGHT_PX));
-    return { totalPaginas, pageHeightPx: PAGE_HEIGHT_PX };
+    const alturaFinal = clon.scrollHeight || EXACT_PAGE_PX;
+    const totalPaginas = Math.max(1, Math.ceil((alturaFinal - 28) / EXACT_PAGE_PX));
+    return { totalPaginas, pageHeightPx: EXACT_PAGE_PX };
+  }
+
+  function crearEspaciadorPagina(alturaPx) {
+    const spacer = document.createElement('div');
+    spacer.className = 'pdf-auto-spacer';
+    spacer.style.display = 'block';
+    spacer.style.width = '100%';
+    spacer.style.height = `${alturaPx}px`;
+    spacer.style.margin = '0';
+    spacer.style.padding = '0';
+    spacer.style.border = 'none';
+    return spacer;
   }
 
   /* === SECCIÓN 2: CREACIÓN DE CLON LIMPIO EN ESCENARIO FIJO (0,0) === */
@@ -294,7 +322,7 @@ window.PdfBuilder = (() => {
     stage.appendChild(clon);
     document.body.appendChild(stage);
 
-    // 11. Calcular saltos de página exactos en el DOM vivo antes de capturar
+    // 11. Calcular saltos de página exactos en hoja Oficio antes de capturar
     const { totalPaginas } = aplicarSaltosDePaginaExactos(clon, ANCHO_PDF_PX);
     const spanPag = clon.querySelector('.pag-dinamica');
     if (spanPag) {
@@ -304,7 +332,7 @@ window.PdfBuilder = (() => {
     return { stage, clon, anchoPdfPx: ANCHO_PDF_PX };
   }
 
-  /* === SECCIÓN 3: CONSTRUCCIÓN DEL PDF Y NUMERACIÓN DE PÁGINAS === */
+  /* === SECCIÓN 3: CONSTRUCCIÓN DEL PDF OFICIO Y NUMERACIÓN DE PÁGINAS === */
   async function construirDocumentoPdf(nombreArchivo, firmaDataUrl = '') {
     if (typeof html2pdf === 'undefined') {
       throw new Error('La librería html2pdf.js aún no ha terminado de cargar.');
@@ -335,7 +363,7 @@ window.PdfBuilder = (() => {
         },
         jsPDF: {
           unit: 'mm',
-          format: 'letter',
+          format: 'legal',
           orientation: 'portrait'
         },
         pagebreak: {
