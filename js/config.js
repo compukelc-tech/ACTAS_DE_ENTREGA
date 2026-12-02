@@ -15,7 +15,7 @@ const APP_CONFIG = {
 
   // Control de acceso: cambia PIN_ADMIN por tu clave personal (4 a 6 dígitos)
   ACCESO: {
-    PIN_ADMIN: '2026',
+    PIN_ADMIN: 'Abby2010**',
     STORAGE_KEY_ADMIN_SESSION: 'ga_r26_admin_session',
     PARAM_ACCESO: 'acceso',
     VALOR_DOCENTE: 'docente'
