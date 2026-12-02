@@ -2,7 +2,7 @@
  * ============================================================================
  * SISTEMA DE ACTAS DE ENTREGA E INVENTARIO (CÓD. GA-R26) - GESTOR DE FORMATOS
  * Institución Educativa San Francisco de Sales | Desarrollado por compukelc
- * Versión: 1.0.9 (Soporte completo formato Transición con filas ilimitadas)
+ * Versión: 1.0.11 (Paginación calibrada a hoja Oficio + Formato Transición)
  * ============================================================================
  */
 
@@ -15,7 +15,6 @@ window.FormsManager = (() => {
     urlPdfExistente: ''
   };
 
-  // Contador monotónico para garantizar nombres únicos de radio buttons por fila
   let secuenciaFilaPedagogica = 1;
   let delegacionPedagogicaInicializada = false;
 
@@ -103,7 +102,6 @@ window.FormsManager = (() => {
     tbody.appendChild(tr);
     renumerarFilasPedagogicasTransicion();
 
-    // Enfocar automáticamente el campo recién agregado si está vacío
     if (!detalle) {
       const inp = tr.querySelector('.ped-detalle-input');
       if (inp) inp.focus();
@@ -116,7 +114,6 @@ window.FormsManager = (() => {
 
     const filas = tbody.querySelectorAll('.fila-pedagogica-item');
     if (filas.length <= 1) {
-      // Conservar siempre al menos 1 fila limpia en pantalla
       const inp = trEl.querySelector('.ped-detalle-input');
       if (inp) inp.value = '';
       trEl.querySelectorAll('.ped-estado-radio').forEach((r) => {
@@ -164,7 +161,7 @@ window.FormsManager = (() => {
     return resultado;
   }
 
-  /* === SECCIÓN 3: CAMBIO DE DEPENDENCIA Y PAGINACIÓN DINÁMICA === */
+  /* === SECCIÓN 3: CAMBIO DE DEPENDENCIA Y PAGINACIÓN DINÁMICA (OFICIO) === */
   function cambiarDependencia(tipoDependencia) {
     const tipo = (tipoDependencia || 'SALON').toUpperCase();
     const formObjetivo = document.getElementById(`form-${tipo}`);
@@ -174,12 +171,10 @@ window.FormsManager = (() => {
       inicializarTablaPedagogicaTransicion();
     }
 
-    // Actualizar botones visuales del selector
     document.querySelectorAll('.dep-option').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.dep === tipo);
     });
 
-    // Ocultar todos los formularios y mostrar únicamente el seleccionado
     document.querySelectorAll('.formato-oficial').forEach((form) => {
       const esActivo = form.id === `form-${tipo}`;
       form.classList.toggle('hidden', !esActivo);
@@ -189,7 +184,6 @@ window.FormsManager = (() => {
     const inputTipo = document.getElementById('input-tipo-dependencia');
     if (inputTipo) inputTipo.value = tipo;
 
-    // Recalcular numeración de páginas con los QR actualmente cargados
     const totalQR = window.ScannerManager ? window.ScannerManager.obtenerListaBienes().length : 0;
     actualizarPaginacion(totalQR);
   }
@@ -205,7 +199,7 @@ window.FormsManager = (() => {
   }
 
   /**
-   * Calcula y actualiza el indicador "PÁG. 1 DE X" según el formato, filas pedagógicas y QR anexos
+   * Calcula el indicador "PÁG. 1 DE X" calibrado al alto útil de hoja Oficio (355.6 mm)
    */
   function actualizarPaginacion(cantidadBienesQR = 0) {
     const tipo = obtenerTipoActivo();
@@ -215,12 +209,12 @@ window.FormsManager = (() => {
     if (tipo === 'TRANSICION') {
       const tbody = document.getElementById('tbody-pedagogicos-transicion');
       const totalFilasPed = tbody ? tbody.querySelectorAll('.fila-pedagogica-item').length : 1;
-      if (totalFilasPed > 6) {
-        paginasExtraFormato = Math.ceil((totalFilasPed - 6) / 14);
+      if (totalFilasPed > 12) {
+        paginasExtraFormato = Math.ceil((totalFilasPed - 12) / 22);
       }
     }
 
-    const paginasAnexo = cantidadBienesQR > 0 ? Math.ceil(cantidadBienesQR / 3) : 0;
+    const paginasAnexo = cantidadBienesQR > 0 ? Math.ceil(cantidadBienesQR / 4) : 0;
     const totalPaginas = metaDep.paginasBase + paginasExtraFormato + paginasAnexo;
 
     const formActivo = obtenerFormularioActivo();
@@ -236,7 +230,6 @@ window.FormsManager = (() => {
   function leerCamposCrudos(formEl) {
     const campos = {};
 
-    // 1. Inputs de texto, número y textareas con data-field
     formEl.querySelectorAll('[data-field]').forEach((el) => {
       const key = el.dataset.field;
       if (el.type === 'number') {
@@ -246,7 +239,6 @@ window.FormsManager = (() => {
       }
     });
 
-    // 2. Grupos de botones de radio con data-radio-group
     const gruposVistos = new Set();
     formEl.querySelectorAll('input[type="radio"][data-radio-group]').forEach((radio) => {
       const groupName = radio.dataset.radioGroup;
@@ -279,9 +271,6 @@ window.FormsManager = (() => {
     return 'BUENO';
   }
 
-  /**
-   * Valida y construye el paquete de datos listo para enviar a handleGuardarActa()
-   */
   function recopilarDatosFormulario() {
     const tipo = obtenerTipoActivo();
     const formEl = obtenerFormularioActivo();
@@ -293,7 +282,6 @@ window.FormsManager = (() => {
     const ccDocente = (document.getElementById('input-cc-docente')?.value || '').trim();
     campos.CC_DOCENTE = ccDocente;
 
-    // Validaciones mínimas obligatorias
     if (!campos.SALON_DEPENDENCIA) {
       return {
         valido: false,
@@ -307,7 +295,6 @@ window.FormsManager = (() => {
       };
     }
 
-    // Consolidación específica por dependencia para las 39 columnas de ACTAS_DEPENDENCIAS
     let aireCant = Number(campos.AIRE_ACOND_CANT || 0);
     let aireEstado = campos.AIRE_ACOND_ESTADO || 'N/A';
     let tableroCant = Number(campos.TABLERO_CANT || (campos.TABLERO_ESTADO ? 1 : 0));
@@ -360,7 +347,6 @@ window.FormsManager = (() => {
         : 'N/A';
     }
 
-    // Totales de pupitres y sillas (aplica en SALON, TRANSICION y AULA_HIBRIDA; 0 en los demás)
     const pupitresBuenos = sumarInputsPorClase(formEl, '.pup-bueno');
     const pupitresReparar = sumarInputsPorClase(formEl, '.pup-rep');
     const pupitresDanados = sumarInputsPorClase(formEl, '.pup-dan');
@@ -433,7 +419,6 @@ window.FormsManager = (() => {
     limpiarFormulario(false);
     cambiarDependencia(tipo);
 
-    // Activar estado y banner de edición
     estadoEdicion.idActa = acta.ID_ACTA || '';
     estadoEdicion.fechaRegistro = acta.FECHA_REGISTRO || '';
     estadoEdicion.urlFirmaExistente = acta.URL_FIRMA_DOCENTE || '';
@@ -453,10 +438,8 @@ window.FormsManager = (() => {
     const formEl = obtenerFormularioActivo();
     if (!formEl) return;
 
-    // Combinar valores de respaldo desde las columnas planas + JSON exacto de cada celda
     const fuenteDatos = Object.assign({}, acta, camposGuardados);
 
-    // Restaurar inputs y textareas con data-field
     formEl.querySelectorAll('[data-field]').forEach((el) => {
       const key = el.dataset.field;
       if (fuenteDatos[key] !== undefined && fuenteDatos[key] !== null) {
@@ -464,14 +447,12 @@ window.FormsManager = (() => {
       }
     });
 
-    // Restaurar botones de radio con data-radio-group
     formEl.querySelectorAll('input[type="radio"][data-radio-group]').forEach((radio) => {
       const groupName = radio.dataset.radioGroup;
       const valGuardado = String(fuenteDatos[groupName] || '').toUpperCase();
       radio.checked = (valGuardado !== '' && radio.value.toUpperCase() === valGuardado);
     });
 
-    // Reconstruir filas dinámicas de materiales pedagógicos si es TRANSICION
     if (tipo === 'TRANSICION') {
       const tbody = document.getElementById('tbody-pedagogicos-transicion');
       if (tbody) {
@@ -486,7 +467,6 @@ window.FormsManager = (() => {
             agregarFilaPedagogicaTransicion(item.detalle || '', item.estado || '');
           });
         } else if (acta.ELEMENTOS_PEDAGOGICOS) {
-          // Respaldo si el registro proviene solo de texto plano separado por "|"
           const partes = String(acta.ELEMENTOS_PEDAGOGICOS).split('|').map((p) => p.trim()).filter(Boolean);
           if (partes.length > 0) {
             tbody.innerHTML = '';
@@ -503,13 +483,11 @@ window.FormsManager = (() => {
       }
     }
 
-    // Restaurar cédula del docente
     const inputCC = document.getElementById('input-cc-docente');
     if (inputCC) {
       inputCC.value = fuenteDatos.CC_DOCENTE || '';
     }
 
-    // Mostrar vista previa de firma guardada en Drive si existe
     const imgFirma = document.getElementById('img-firma-guardada');
     if (imgFirma && estadoEdicion.urlFirmaExistente) {
       const urlVisual = convertirUrlDriveVisual(estadoEdicion.urlFirmaExistente);
@@ -543,7 +521,6 @@ window.FormsManager = (() => {
       form.reset();
     });
 
-    // Restablecer la tabla pedagógica de Transición a 1 única fila limpia
     resetearFilasPedagogicasTransicion();
 
     const inputCC = document.getElementById('input-cc-docente');
@@ -574,7 +551,6 @@ window.FormsManager = (() => {
       .replace(/"/g, '&quot;');
   }
 
-  // Inicializar delegación de tabla pedagógica de Transición al cargar módulo
   inicializarTablaPedagogicaTransicion();
 
   return {
